@@ -1137,14 +1137,19 @@ class PageObject(DictionaryObject):
         ctm: CompressedTransformationMatrix,
     ) -> ContentStream:
         """Add transformation matrix at the beginning of the given contents stream."""
-        content_stream = ContentStream(contents, pdf)
-        content_stream.operations.insert(
-            0,
-            (
-                [FloatObject(x) for x in ctm],
-                b"cm",
-            ),
-        )
+        # A content stream is changed in place, without being serialized and parsed again.
+        content_stream = contents if isinstance(contents, ContentStream) else ContentStream(contents, pdf)
+        operands = [FloatObject(x) for x in ctm]
+        if content_stream._operations or not content_stream._data:
+            content_stream._operations.insert(0, (operands, b"cm"))
+            content_stream._data = b""
+        else:
+            # The content is not parsed: the bytes of the operation are put in front, like in isolate_graphics_state().
+            operation = BytesIO()
+            for operand in operands:
+                operand.write_to_stream(operation)
+                operation.write(b" ")
+            content_stream._data = operation.getvalue() + b"cm\n" + content_stream._data
         return content_stream
 
     def _get_contents_as_bytes(self) -> bytes | None:
