@@ -1239,6 +1239,50 @@ def test_get_named_destinations__cyclic(caplog) -> None:
     assert caplog.messages == ["Detected cycle in destination tree."]
 
 
+def test_get_named_destinations__shared_kids(caplog) -> None:
+    """
+    Destination tree nodes that share a /Kids array are read without a warning.
+
+    ISO 32000-2:2020, 7.9.6: a name tree node lists its children in /Kids.
+    Several nodes referencing the same /Kids array is not a cycle.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    destination = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
+    leaf = DictionaryObject({NameObject("/Names"): ArrayObject([TextStringObject("a"), destination])})
+    shared_kids = writer._add_object(ArrayObject([writer._add_object(leaf)]))
+    nodes = [DictionaryObject({NameObject("/Kids"): shared_kids}) for _ in range(3)]
+    root = DictionaryObject({NameObject("/Kids"): ArrayObject(nodes)})
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {NameObject("/Dests"): writer._add_object(root)}
+    )
+
+    assert list(writer.named_destinations) == ["a"]
+    assert caplog.messages == []
+
+
+def test_get_named_destinations__shared_names() -> None:
+    """
+    Destination tree leaves that share a /Names array are read once.
+
+    ISO 32000-2:2020, 7.9.6: a leaf lists its keys and values in /Names. Here
+    ten leaves reference the same /Names array, so only one of them counts
+    against named_destinations_maximum_entries.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    destination = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
+    shared_names = writer._add_object(ArrayObject([TextStringObject("a"), destination]))
+    leaves = [DictionaryObject({NameObject("/Names"): shared_names}) for _ in range(10)]
+    root = DictionaryObject({NameObject("/Kids"): ArrayObject(leaves)})
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {NameObject("/Dests"): writer._add_object(root)}
+    )
+
+    with apply_configuration(named_destinations_maximum_entries=3):
+        assert list(writer.named_destinations) == ["a"]
+
+
 @pytest.mark.timeout(5)
 def test_get_qualified_field_name__cyclic() -> None:
     writer = PdfWriter()
