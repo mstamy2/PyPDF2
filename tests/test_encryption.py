@@ -886,6 +886,24 @@ def test_v4_encryption_without_crypt_filters():
 
 
 @pytest.mark.parametrize(
+    "replacements",
+    [
+        # crypt-filter /Length written in bytes (16), as the spec defines it
+        [],
+        # crypt-filter /Length written in bits (128), as some producers do (#4260)
+        [(b"/CFM /AESV2 /Length 16 ", b"/CFM /AESV2 /Length 128")],
+    ],
+)
+def test_crypt_filter_length_bytes_or_bits(replacements):
+    """A crypt-filter /Length in bytes or in bits both give a 128-bit key (#4260)."""
+    stream = _read_mutated_pdf("r4-aes-user-password.pdf", replacements)
+    reader = PdfReader(stream, password="asdfzxcv")
+    assert reader._encryption.key_size == 128
+    assert len(reader.pages) == 1
+    assert reader.pages[0].extract_text() == "pdf encryption test\npassword: asdfzxcv"
+
+
+@pytest.mark.parametrize(
     ("replacements", "message"),
     [
         (

@@ -1325,10 +1325,14 @@ class Encryption:
             _get_entry(encryption_entry, "/Length", expected_types=(int, float), type_name="number", default=40)
         )
         if alg_ver == 4 and stm_filter == "/AESV2" and stm_crypt_filter is not None:
-            # CF /Length is in bytes (default 16 for AES-128), convert to bits
-            key_bits = int(
+            # The crypt-filter /Length is defined in bytes (default 16 for
+            # AES-128), but some producers write the bit length instead
+            # (e.g. 128); see #4260. A value above 32 can only be a bit
+            # length, as no key exceeds 32 bytes, so use it as is.
+            cf_length = int(
                 _get_entry(stm_crypt_filter, "/Length", expected_types=(int, float), type_name="number", default=16)
-            ) * 8
+            )
+            key_bits = cf_length if cf_length > 32 else cf_length * 8
         encrypt_metadata = encryption_entry.get("/EncryptMetadata", NullObject()).get_object()
         if isinstance(encrypt_metadata, BooleanObject):
             encrypt_metadata = encrypt_metadata.value
