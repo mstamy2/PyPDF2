@@ -3827,7 +3827,7 @@ def test_compress_identical_objects__same_data_with_different_encoded_bytes() ->
     assert kept[1].get_object().get_data() == data
 
 
-def test_compress_identical_objects__keeps_different_serializations():
+def test_compress_identical_objects__keeps_different_serializations() -> None:
     writer = PdfWriter()
     writer.add_blank_page(100, 100)
     script = "app.alert('BYTE_COLLISION')"
@@ -3853,8 +3853,22 @@ def test_compress_identical_objects__keeps_different_serializations():
     action_references = ArrayObject(
         [writer._add_object(name_action), writer._add_object(text_action)]
     )
+    byte_references = ArrayObject(
+        [
+            writer._add_object(ByteStringObject(b"\xfe\xff\x00\x01")),
+            writer._add_object(ByteStringObject(b"\xff\xfe\x01\x00")),
+        ]
+    )
+    array_references = ArrayObject(
+        [
+            writer._add_object(ArrayObject([NameObject("/A")])),
+            writer._add_object(ArrayObject([TextStringObject("/A")])),
+        ]
+    )
     writer.root_object[NameObject("/TestStrings")] = string_references
     writer.root_object[NameObject("/TestActions")] = action_references
+    writer.root_object[NameObject("/TestBytes")] = byte_references
+    writer.root_object[NameObject("/TestArrays")] = array_references
 
     writer.compress_identical_objects()
 
@@ -3866,6 +3880,10 @@ def test_compress_identical_objects__keeps_different_serializations():
     )
     assert isinstance(action_references[0].get_object()["/S"], NameObject)
     assert isinstance(action_references[1].get_object()["/S"], TextStringObject)
+    assert byte_references[0] != byte_references[1]
+    assert bytes(byte_references[1].get_object()) == b"\xff\xfe\x01\x00"
+    assert array_references[0] != array_references[1]
+    assert isinstance(array_references[1].get_object()[0], TextStringObject)
 
 
 def test_compress_identical_objects__removes_what_only_unreferenced_objects_use():
