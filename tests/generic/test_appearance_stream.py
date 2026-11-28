@@ -595,7 +595,7 @@ def test_text_annotation_default_appearance_with_other_operators(
 
 
 @pytest.mark.parametrize("flatten", [False, True])
-def test_password_field_appearance_masks_value(flatten):
+def test_password_field_appearance_masks_value(flatten: bool) -> None:
     writer = PdfWriter()
     writer.add_blank_page(width=612, height=792)
     widget = writer.add_annotation(
@@ -625,11 +625,13 @@ def test_password_field_appearance_masks_value(flatten):
         flatten=flatten,
     )
 
-    appearance = widget["/AP"]["/N"].get_data()
+    appearance = cast(
+        DecodedStreamObject, cast(DictionaryObject, widget["/AP"])["/N"].get_object()
+    ).get_data()
     assert b"TOPSECRET" not in appearance
     assert b"(*********) Tj" in appearance
-    assert widget["/V"] == "TOPSECRET"
-    assert widget["/Ff"] == FieldDictionaryAttributes.FfBits.Password
+    assert cast(TextStringObject, widget["/V"]) == "TOPSECRET"
+    assert cast(int, widget["/Ff"]) == FieldDictionaryAttributes.FfBits.Password
 
 
 @pytest.mark.parametrize("force_duplicate", [False, True])
