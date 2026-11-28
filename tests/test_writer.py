@@ -3827,6 +3827,47 @@ def test_compress_identical_objects__same_data_with_different_encoded_bytes() ->
     assert kept[1].get_object().get_data() == data
 
 
+def test_compress_identical_objects__keeps_different_serializations():
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    script = "app.alert('BYTE_COLLISION')"
+    ascii_script = TextStringObject(script)
+    ascii_script._original_bytes = script.encode()
+    nul_interleaved_script = TextStringObject(script)
+    nul_interleaved_script._original_bytes = script.encode("utf-16-le")
+    string_references = ArrayObject(
+        [writer._add_object(ascii_script), writer._add_object(nul_interleaved_script)]
+    )
+    name_action = DictionaryObject(
+        {
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): TextStringObject(script),
+        }
+    )
+    text_action = DictionaryObject(
+        {
+            NameObject("/S"): TextStringObject("/JavaScript"),
+            NameObject("/JS"): TextStringObject(script),
+        }
+    )
+    action_references = ArrayObject(
+        [writer._add_object(name_action), writer._add_object(text_action)]
+    )
+    writer.root_object[NameObject("/TestStrings")] = string_references
+    writer.root_object[NameObject("/TestActions")] = action_references
+
+    writer.compress_identical_objects()
+
+    assert string_references[0] != string_references[1]
+    assert action_references[0] != action_references[1]
+    assert string_references[0].get_object().original_bytes == script.encode()
+    assert string_references[1].get_object().original_bytes == script.encode(
+        "utf-16-le"
+    )
+    assert isinstance(action_references[0].get_object()["/S"], NameObject)
+    assert isinstance(action_references[1].get_object()["/S"], TextStringObject)
+
+
 def test_compress_identical_objects__removes_what_only_unreferenced_objects_use():
     writer = PdfWriter(clone_from=RESOURCE_ROOT / "crazyones.pdf")
     last = writer._add_object(DictionaryObject({NameObject("/Name"): NameObject("/Last")}))
