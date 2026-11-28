@@ -885,6 +885,7 @@ def test_v4_encryption_without_crypt_filters():
     assert len(reader.pages) == 1
 
 
+@pytest.mark.skipif(not HAS_AES, reason="No AES implementation")
 @pytest.mark.parametrize(
     "replacements",
     [
