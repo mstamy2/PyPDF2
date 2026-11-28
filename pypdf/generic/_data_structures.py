@@ -1937,8 +1937,12 @@ class Destination(TreeObject):
 
     Args:
         title: Title of this destination.
-        page: Reference to the page of this destination. Should
-            be an instance of :class:`IndirectObject<pypdf.generic.IndirectObject>`.
+        page: The page of this destination: an
+            :class:`IndirectObject<pypdf.generic.IndirectObject>` referring to the
+            page object, or a page number in a remote or embedded go-to action
+            (ISO 32000-2:2020, 12.3.2.2). A page dictionary is valid in neither
+            case, so a page object is replaced by its indirect reference, and a
+            dictionary without one by null.
         fit: How the destination is displayed.
 
     Raises:
@@ -1975,6 +1979,9 @@ class Destination(TreeObject):
 
         typ = fit.fit_type
         args = fit.fit_args
+
+        if isinstance(page, DictionaryObject):
+            page = self._get_page_reference(title, page)
 
         DictionaryObject.__init__(self)
         self[NameObject("/Title")] = TextStringObject(title)
@@ -2031,6 +2038,19 @@ class Destination(TreeObject):
         else:
             raise PdfReadError(f"Unknown Destination Type: {typ!r}")
 
+    @staticmethod
+    def _get_page_reference(title: str | bytes, page: DictionaryObject) -> IndirectObject | NullObject:
+        """Return the indirect reference of a page dictionary, or null if it has none."""
+        reference: IndirectObject | None = getattr(page, "indirect_reference", None)
+        if reference is not None:
+            return reference
+        logger_warning(
+            "The page of destination %(title)r is not an indirect object; the destination points to null",
+            source=__name__,
+            title=title,
+        )
+        return NullObject()
+
     @property
     def dest_array(self) -> "ArrayObject":
         return ArrayObject(
@@ -2065,8 +2085,15 @@ class Destination(TreeObject):
         return self.get("/Title")
 
     @property
-    def page(self) -> IndirectObject | None:
-        """Read-only property accessing the IndirectObject of the destination page."""
+    def page(self) -> NumberObject | IndirectObject | NullObject | None:
+        """
+        Read-only property accessing the page of the destination.
+
+        This is what the destination array holds first: usually the indirect
+        reference to the page object; a page number in a remote or embedded
+        go-to action, or for a page that is added to a writer later; or
+        NullObject if the destination has no valid page.
+        """
         return self.get("/Page")
 
     @property

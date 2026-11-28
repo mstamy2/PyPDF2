@@ -1258,6 +1258,51 @@ def test_destination__unexpected_number_of_fit_arguments(fit: Fit, expected: dic
     assert {key: destination[key] for key in ("/Left", "/Top") if key in destination} == expected
 
 
+def test_destination__page_object_is_written_as_reference(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    A destination built with a page object refers to the page instead of copying it.
+
+    The page of a destination in the same document is an indirect reference to the page
+    object, so a page object is replaced by its reference, and written as such: before, the
+    whole page dictionary was written inline and the destination lost its page.
+    ISO 32000-2:2020, 12.3.2.2, Table 149.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    writer.add_blank_page(100, 100)
+    page = writer.pages[1]
+    assert page.indirect_reference is not None
+
+    destination = Destination("Second page", page, Fit.fit())
+    writer.open_destination = destination
+    output = BytesIO()
+    writer.write(output)
+
+    assert destination.page == page.indirect_reference
+    assert caplog.messages == []
+    reader = PdfReader(output)
+    open_destination = reader.open_destination
+    assert isinstance(open_destination, Destination)
+    assert open_destination.page == reader.pages[1].indirect_reference
+    assert reader.get_destination_page_number(open_destination) == 1
+
+
+def test_destination__direct_page_dictionary_becomes_null(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    A destination built with a page dictionary that is no indirect object points to null.
+
+    Such a dictionary has no reference to write, and an inline copy is no valid page
+    entry, so the destination gets null, which viewers treat as no page, and a warning.
+    ISO 32000-2:2020, 12.3.2.2, Table 149.
+    """
+    destination = Destination("Lost page", DictionaryObject({NameObject("/Type"): NameObject("/Page")}), Fit.fit())
+
+    assert isinstance(destination.page, NullObject)
+    assert caplog.messages == [
+        "The page of destination 'Lost page' is not an indirect object; the destination points to null"
+    ]
+
+
 @pytest.mark.parametrize(
     ("annotation_objects", "cycle"),
     [
