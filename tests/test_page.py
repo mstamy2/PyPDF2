@@ -2523,7 +2523,7 @@ def _get_kid_widths(node: DictionaryObject) -> list[int]:
     return widths
 
 
-def _nested_reader(mutate: Callable[[DictionaryObject, DictionaryObject], None]) -> PdfReader:
+def _create_nested_reader(mutate: Callable[[DictionaryObject, DictionaryObject], None]) -> PdfReader:
     """Pages C, A, B: the root's /Kids are page C and a /Pages node holding A and B."""
     writer = PdfWriter()
     for width in (100, 200, 300):
@@ -2549,7 +2549,7 @@ def test_delete_page__inconsistent_count_falls_back_to_search():
     def bogus_count_on_page_c(root: DictionaryObject, child: DictionaryObject) -> None:
         root["/Kids"][0].get_object()[NameObject("/Count")] = NumberObject(5)
 
-    reader = _nested_reader(bogus_count_on_page_c)
+    reader = _create_nested_reader(bogus_count_on_page_c)
 
     del reader.pages[2]
 
@@ -2569,7 +2569,7 @@ def test_delete_page__broken_grandparent_falls_back_to_search(broken):
         }[broken]
         root[NameObject("/Parent")] = parent
 
-    reader = _nested_reader(break_root_parent)
+    reader = _create_nested_reader(break_root_parent)
 
     del reader.pages[1]
 
@@ -2580,7 +2580,7 @@ def test_delete_page__parent_cycle_falls_back_to_search():
     def root_parent_is_child(root: DictionaryObject, child: DictionaryObject) -> None:
         root[NameObject("/Parent")] = child.indirect_reference
 
-    reader = _nested_reader(root_parent_is_child)
+    reader = _create_nested_reader(root_parent_is_child)
 
     del reader.pages[1]
 
