@@ -2472,7 +2472,7 @@ def test_new_removes():
 
 
 @pytest.mark.enable_socket
-def test_remove_text_font_filter_follows_the_graphics_state():
+def test_remove_text__font_filter_follows_the_graphics_state():
     """`Tf` sets the text state, which `Q` restores, so the font in force for a
     text-showing operator is not always the last one named by a `Tf`.
     """
