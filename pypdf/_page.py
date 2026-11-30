@@ -140,10 +140,10 @@ def _get_font_resources(resources: Any) -> DictionaryObject:
 
 def _get_procedure_sets(resources: DictionaryObject) -> ArrayObject:
     """Return the /ProcSet of the resources, or an empty array if missing or null."""
-    procedure_sets = resources.get(Resources.PROC_SET)
+    procedure_sets = resources.get(Resources.PROC_SET, NullObject()).get_object()
     if is_null_or_none(procedure_sets):
         return ArrayObject()
-    return cast(ArrayObject, procedure_sets.get_object())
+    return cast(ArrayObject, procedure_sets)
 
 
 def _get_rectangle(self: Any, name: str, defaults: Iterable[str]) -> RectangleObject:
