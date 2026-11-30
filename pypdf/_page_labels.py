@@ -593,7 +593,7 @@ def _collect_page_label_nums(node: DictionaryObject, nums: ArrayObject) -> None:
     if not is_null_or_none(node.get("/Kids")):
         for kid in cast(ArrayObject, node["/Kids"]):
             _collect_page_label_nums(cast(DictionaryObject, kid.get_object()), nums)
-    elif "/Nums" in node:
+    else:
         nums.extend(cast(ArrayObject, node["/Nums"]))
 
 
