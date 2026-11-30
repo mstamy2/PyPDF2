@@ -1056,7 +1056,7 @@ def test_get_destination_page_number():
             reader.get_destination_page_number(outline_item)
 
 
-def test_get_destination_page_number_with_page_as_direct_object_in_kids():
+def test_get_destination_page_number__page_as_direct_object_in_kids():
     """
     A page written as a direct object in /Kids has no indirect reference.
 
