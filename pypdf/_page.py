@@ -968,6 +968,8 @@ class PageObject(DictionaryObject):
         valid values. This property does not affect ``/Contents``.
         """
         rotate_obj = self.get(PageAttributes.ROTATE, 0)
+        if is_null_or_none(rotate_obj):
+            return 0
         return rotate_obj if isinstance(rotate_obj, int) else rotate_obj.get_object()
 
     @rotation.setter
