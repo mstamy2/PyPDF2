@@ -1342,12 +1342,16 @@ class PdfReader(PdfDocCommon):
         objects as compressed even though the stream never existed, and there
         the cached xref stream is the only usable definition (see
         ``test_read_pdf15_xref_stream__decoded_data_not_retained``).
+
+        Free entries are looked up under generation 65535: the PDF specification
+        sets the generation number of a free entry to 65535 rather than the
+        generation it was freed from, and ``_read_xref`` stores them that way.
         """
         if generation == 0 and idnum in self.xref_objStm:
             object_stream_number = self.xref_objStm[idnum][0]
             if object_stream_number in self.xref.get(0, {}):
                 return False
-        if self.xref_free_entry.get(generation, {}).get(idnum, False):
+        if self.xref_free_entry.get(65535, {}).get(idnum, False):
             return False
         generation_table = self.xref.get(generation)
         if not isinstance(generation_table, dict) or idnum not in generation_table:
