@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795812050405,
+  "lastUpdate": 1796027245544,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -132797,6 +132797,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0011063789699320287",
             "extra": "mean: 453.34857879999504 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "503bca5d83a44d61bee5b4ad07ae71969da133d2",
+          "message": "DEV: Bump zizmorcore/zizmor-action from 0.8.1 to 0.9.2 (#4559)\n\nBumps [zizmorcore/zizmor-action](https://github.com/zizmorcore/zizmor-action) from 0.8.1 to 0.9.2.\n- [Release notes](https://github.com/zizmorcore/zizmor-action/releases)\n- [Commits](https://github.com/zizmorcore/zizmor-action/compare/45d7276c9ca790aabd705e31ca99c6185c3e76dd...1b4550e929643b8b26a62303c6bd64814271a4f1)\n\n---\nupdated-dependencies:\n- dependency-name: zizmorcore/zizmor-action\n  dependency-version: 0.9.2\n  dependency-type: direct:production\n  update-type: version-update:semver-minor\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-30T09:26:01+01:00",
+          "tree_id": "b221a18340823a1e4d772f6ca3d030918669ae21",
+          "url": "https://github.com/py-pdf/pypdf/commit/503bca5d83a44d61bee5b4ad07ae71969da133d2"
+        },
+        "date": 1796027236339,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 5.6939673773647055,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007534298382119353",
+            "extra": "mean: 175.62446950000302 msec\nrounds: 6"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 31.28338669372408,
+            "unit": "iter/sec",
+            "range": "stddev: 0.025754324117892254",
+            "extra": "mean: 31.965848512194977 msec\nrounds: 41"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.703444198433642,
+            "unit": "iter/sec",
+            "range": "stddev: 0.026405320782976617",
+            "extra": "mean: 1.421576867399999 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 47.12614513654481,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0008361578805126374",
+            "extra": "mean: 21.219643514286346 msec\nrounds: 35"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.27049700752936706,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03265309553220101",
+            "extra": "mean: 3.6968985688000005 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 3.0484519408968977,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0016173159310245496",
+            "extra": "mean: 328.0353502000054 msec\nrounds: 5"
           }
         ]
       }
