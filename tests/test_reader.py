@@ -1060,10 +1060,8 @@ def test_get_destination_page_number_with_page_as_direct_object_in_kids():
     """
     A page written as a direct object in /Kids has no indirect reference.
 
-    Building the page number map must skip such pages instead of crashing
-    with an AttributeError when resolving an outline destination.
-
-    https://github.com/py-pdf/pypdf/issues/4519
+    Building the page number map skips such pages when resolving an
+    outline destination.
     """
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>",
