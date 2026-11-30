@@ -2641,13 +2641,17 @@ def test_update_form_fields__flatten_only_keeps_btn_value():
     """
     Regression test for issue #4526.
     Flattening with value=None must leave the current button state
-    untouched (/V and /AS preserved) instead of resetting it to /Off.
+    untouched (/V and /AS preserved).
     """
     # Checkbox: tick it, then flatten without providing a new value.
     writer = PdfWriter(clone_from=RESOURCE_ROOT / "pdflatex-forms.pdf")
     writer.update_page_form_field_values(writer.pages[0], {"Check": "/Yes"}, auto_regenerate=False)
     stream = BytesIO()
     writer.write(stream)
+    stream.seek(0)
+    flds = PdfReader(stream).get_fields()
+    assert flds["Check"]["/V"] == "/Yes"
+    assert flds["Check"].indirect_reference.get_object()["/AS"] == "/Yes"
     stream.seek(0)
 
     writer = PdfWriter(clone_from=stream)
