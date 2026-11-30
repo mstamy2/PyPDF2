@@ -49,7 +49,11 @@ class NamedReferenceLink:
 
     def find_referenced_page(self) -> IndirectObject | None:
         destination = self._source_pdf.named_destinations.get(str(self._reference))
-        return destination.page if destination else None
+        if not destination:
+            return None
+        page = destination.page
+        # A page number or null can never be one of the pages merged into the writer.
+        return page if isinstance(page, IndirectObject) else None
 
     def patch_reference(
         self,
