@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796039663612,
+  "lastUpdate": 1796039825687,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -180781,6 +180781,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0465672433969551",
             "extra": "mean: 850.0709300000153 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "rahulsingh.ranjan06@gmail.com",
+            "name": "Rahul",
+            "username": "rahul05ranjan"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b6fee78fa49593a00e1652afee82ecd3c62b1614",
+          "message": "ROB: Skip pages without indirect reference in _get_page_number_by_indirect (#4520)\n\n* ROB: Skip pages without indirect reference in _get_page_number_by_indirect\n\nPages written as direct objects in /Kids have no indirect reference.\nBuilding the _page_id2num map crashed with an AttributeError on such\nfiles when resolving an outline destination. Skip those pages instead:\nthey cannot be addressed by an indirect reference anyway.\n\nFixes py-pdf/pypdf#4519\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\n\n* MAINT: Drop unused type-ignore in _get_page_number_by_indirect\n\nThe added is-not-None guard narrows the type, making the\ntype: ignore[union-attr] comment unused and failing mypy.\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\n\n* test: describe intended behavior in the docstring without an issue link\n\nMatch the review convention from #4521: the docstring states what the\ncode should do, and links are not used for these cases.\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\n\n* Apply suggestion from @stefan6419846\n\n---------\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\nCo-authored-by: Stefan <96178532+stefan6419846@users.noreply.github.com>",
+          "timestamp": "2026-11-30T12:52:22+01:00",
+          "tree_id": "66579a863db5ee19834ce5691fae79283eb6cc50",
+          "url": "https://github.com/py-pdf/pypdf/commit/b6fee78fa49593a00e1652afee82ecd3c62b1614"
+        },
+        "date": 1796039810499,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 14.12048053757597,
+            "unit": "iter/sec",
+            "range": "stddev: 0.024899223282601572",
+            "extra": "mean: 70.8191195999954 msec\nrounds: 15"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 29.6221824733202,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004798928003474876",
+            "extra": "mean: 33.7584849090937 msec\nrounds: 22"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.0896219181598175,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05086054491817423",
+            "extra": "mean: 917.7495269999952 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 32.14818981288322,
+            "unit": "iter/sec",
+            "range": "stddev: 0.023148468861611506",
+            "extra": "mean: 31.105950469387093 msec\nrounds: 49"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.29623278442617873,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03920809761590369",
+            "extra": "mean: 3.3757235949999993 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.0938491041644933,
+            "unit": "iter/sec",
+            "range": "stddev: 0.08055611800263075",
+            "extra": "mean: 914.2028788000175 msec\nrounds: 5"
           }
         ]
       }
