@@ -10,6 +10,7 @@ from unittest import mock
 import pytest
 
 from pypdf import PdfWriter, Transformation
+from pypdf.constants import FieldDictionaryAttributes
 from pypdf.generic import (
     ArrayObject,
     ContentStream,
@@ -591,6 +592,46 @@ def test_text_annotation_default_appearance_with_other_operators(
     assert b"gs" not in appearance.get_data()
     assert list(cast(DictionaryObject, appearance["/Resources"])) == ["/Font"]
     assert expected_warning in caplog.text
+
+
+@pytest.mark.parametrize("flatten", [False, True])
+def test_password_field_appearance_masks_value(flatten: bool) -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    widget = writer.add_annotation(
+        0,
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Widget"),
+                NameObject("/FT"): NameObject("/Tx"),
+                NameObject("/T"): TextStringObject("password"),
+                NameObject("/Rect"): RectangleObject((72, 700, 272, 716)),
+                NameObject("/DA"): TextStringObject("/Helv 12 Tf 0 g"),
+                NameObject("/Ff"): NumberObject(
+                    FieldDictionaryAttributes.FfBits.Password
+                ),
+            }
+        ),
+    )
+    writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
+        {NameObject("/Fields"): ArrayObject([widget.indirect_reference])}
+    )
+
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"password": "TOPSECRET"},
+        auto_regenerate=False,
+        flatten=flatten,
+    )
+
+    appearance = cast(
+        DecodedStreamObject, cast(DictionaryObject, widget["/AP"])["/N"].get_object()
+    ).get_data()
+    assert b"TOPSECRET" not in appearance
+    assert b"(*********) Tj" in appearance
+    assert cast(TextStringObject, widget["/V"]) == "TOPSECRET"
+    assert cast(int, widget["/Ff"]) == FieldDictionaryAttributes.FfBits.Password
 
 
 @pytest.mark.parametrize("force_duplicate", [False, True])
