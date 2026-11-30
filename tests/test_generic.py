@@ -168,6 +168,43 @@ def test_read_hex_string_from_stream_non_hex():
     assert "Invalid hexadecimal character" in exc.value.args[0]
 
 
+@pytest.mark.parametrize(
+    ("data", "expected", "position"),
+    [
+        (b"<>", "", 2),
+        (b"<> /Next 1 0 R", "", 2),
+        (b"<414>", "A@", 5),
+        (b"<4 1\x00\t\n\x0c\r 42>/Next", "AB", 13),
+        (b"< 41>", "A", 5),
+        (b"<" + b"4" * 254 + b">", "D" * 127, 256),
+        (b"<" + b"4" * 255 + b">", "D" * 127 + "@", 257),
+        (b"<" + b"4" * 256 + b">", "D" * 128, 258),
+        (b"<" + b"41" * 300 + b">]", "A" * 300, 602),
+    ],
+)
+def test_read_hex_string_from_stream__position(data, expected, position):
+    stream = BytesIO(data)
+    assert read_hex_string_from_stream(stream) == expected
+    assert stream.tell() == position
+
+
+@pytest.mark.parametrize(
+    ("data", "message", "position"),
+    [
+        (b"<41 4G>", "Invalid hexadecimal character b'G' in hex string", 6),
+        (b"<41\x0b42>", "Invalid hexadecimal character b'\\x0b' in hex string", 4),
+        (b"<" + b"41" * 300 + b"Z>", "Invalid hexadecimal character b'Z' in hex string", 602),
+        (b"<4141", STREAM_TRUNCATED_PREMATURELY, 5),
+        (b"<" + b"41" * 300, STREAM_TRUNCATED_PREMATURELY, 601),
+    ],
+)
+def test_read_hex_string_from_stream__error_position(data, message, position):
+    stream = BytesIO(data)
+    with pytest.raises(PdfStreamError, match=f"^{re.escape(message)}$"):
+        read_hex_string_from_stream(stream)
+    assert stream.tell() == position
+
+
 def test_read_string_from_stream_exception():
     stream = BytesIO(b"x")
     with pytest.raises(PdfStreamError) as exc:
