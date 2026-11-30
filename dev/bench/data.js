@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796047492060,
+  "lastUpdate": 1796047597897,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -181375,6 +181375,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.04227651584332877",
             "extra": "mean: 641.3748422000253 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "33645481+DicksonWu654@users.noreply.github.com",
+            "name": "Dickson Wu",
+            "username": "DicksonWu654"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5bfd8c9a9c899090abff483fcb2434ea32214257",
+          "message": "ENH: Mask password field values in generated appearance streams (#4553)\n\n* BUG: Mask password field values in generated appearance streams\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n\n* TST: Add type annotations to password appearance test\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T15:03:27+01:00",
+          "tree_id": "411febc20c436c95e067293b669caf15f232122c",
+          "url": "https://github.com/py-pdf/pypdf/commit/5bfd8c9a9c899090abff483fcb2434ea32214257"
+        },
+        "date": 1796047587644,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 23.414319238595724,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01793805489891004",
+            "extra": "mean: 42.70890773333349 msec\nrounds: 30"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 53.197171754027174,
+            "unit": "iter/sec",
+            "range": "stddev: 0.008699203646241984",
+            "extra": "mean: 18.797991829787403 msec\nrounds: 47"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.9407597065289033,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03323020244288917",
+            "extra": "mean: 515.2621401999966 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 54.336947835427274,
+            "unit": "iter/sec",
+            "range": "stddev: 0.015661897746527913",
+            "extra": "mean: 18.403683678162132 msec\nrounds: 87"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.46962256515401685,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03147946328174344",
+            "extra": "mean: 2.129369570799992 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.7808549069987536,
+            "unit": "iter/sec",
+            "range": "stddev: 0.034958400962760976",
+            "extra": "mean: 561.5280594000126 msec\nrounds: 5"
           }
         ]
       }
