@@ -162,8 +162,7 @@ class PdfReader(PdfDocCommon):
 
         self._validated_root: DictionaryObject | None = None
 
-        # Must be ready before _initialize_stream: reading/xref recovery can call
-        # get_object → _get_object_recovery_offset during PdfReader construction.
+        # Map (idnum, generation) to object header byte offset; None until first recovery
         self._object_recovery_cache: dict[tuple[int, int], int] | None = None
         self._object_stream_resolution_stack: list[int] = []
 

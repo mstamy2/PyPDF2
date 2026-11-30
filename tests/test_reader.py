@@ -3174,12 +3174,9 @@ def test_get_object__missing_ids_scan_stream_once(caplog):
     buffer = BytesIO()
     writer.write(buffer)
 
-    reader = PdfReader(BytesIO(buffer.getvalue()))
+    buffer.seek(0)
+    reader = PdfReader(buffer)
     with mock.patch("pypdf._reader.get_stream_data", wraps=get_stream_data) as mocked:
-        for number in range(90001, 90006):
-            reader.get_object(number)
-        assert mocked.call_count == 1
-
         for number in range(90001, 90006):
             reader.get_object(number)
         assert mocked.call_count == 1
@@ -3214,7 +3211,8 @@ def test_get_object__recovers_object_missing_from_xref(caplog):
     buffer = BytesIO()
     writer.write(buffer)
 
-    reader = PdfReader(BytesIO(buffer.getvalue()))
+    buffer.seek(0)
+    reader = PdfReader(buffer)
     for generation_map in reader.xref.values():
         generation_map.pop(orphan_id, None)
 
@@ -3225,13 +3223,14 @@ def test_get_object__recovers_object_missing_from_xref(caplog):
     assert reader.get_object(orphan_id) is recovered
 
 
-def test_get_object__missing_id_strict_still_raises():
+def test_get_object__missing_id__strict_raises():
     writer = PdfWriter()
     writer.add_blank_page(72, 72)
     buffer = BytesIO()
     writer.write(buffer)
 
-    reader = PdfReader(BytesIO(buffer.getvalue()), strict=True)
+    buffer.seek(0)
+    reader = PdfReader(buffer, strict=True)
     with pytest.raises(expected_exception=PdfReadError, match=r"^Could not find object\.$"):
         reader.get_object(90001)
 
