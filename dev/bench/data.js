@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796042532272,
+  "lastUpdate": 1796042683808,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -181177,6 +181177,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0247819981324172",
             "extra": "mean: 498.0266642000174 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "2573438329@qq.com",
+            "name": "Nor.na",
+            "username": "Master-Norna"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "075b6ed22591ad4ea7f12a5dbf6ff5f25de135ef",
+          "message": "ROB: Skip the /Indexed lookup when its base has no component width (#4558)\n\nFor a base color space without a component count nb is 0, so the truncated\nlookup is empty and still passes the length check. The empty lookup is then\npassed to img.putpalette(), which raises ValueError(\"illegal image mode\"):\nthe preceding _convert_image() call with an empty mode has already turned\nthe palette image into RGB. Before #4532 the same lookup failed the length\ncheck, was dropped with a warning and the image was rendered without it.\n\nThe guard that skipped the lookup for mode 1 images with nb == 0 now covers\nevery image mode, matching its comment. This also avoids the same error for\nan empty lookup, which fails in earlier versions as well.\n\nCo-authored-by: Agent-Yan <352840372+Agent-Yan@users.noreply.github.com>",
+          "timestamp": "2026-11-30T13:40:03+01:00",
+          "tree_id": "d439f6440ca95908db14932d2e2734e3c6805fdc",
+          "url": "https://github.com/py-pdf/pypdf/commit/075b6ed22591ad4ea7f12a5dbf6ff5f25de135ef"
+        },
+        "date": 1796042668444,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 14.990196980803725,
+            "unit": "iter/sec",
+            "range": "stddev: 0.018372962654149727",
+            "extra": "mean: 66.71026413332584 msec\nrounds: 15"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 27.189964727824304,
+            "unit": "iter/sec",
+            "range": "stddev: 0.012576848517714807",
+            "extra": "mean: 36.77827499999182 msec\nrounds: 20"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.164085664197032,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03261191433852359",
+            "extra": "mean: 859.043308199989 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 34.99705472287154,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01672217328077589",
+            "extra": "mean: 28.57383308162994 msec\nrounds: 49"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.3272262600133865,
+            "unit": "iter/sec",
+            "range": "stddev: 0.010660166144580705",
+            "extra": "mean: 3.055989455000008 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.1200583412404437,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05909917352031809",
+            "extra": "mean: 892.8106360000129 msec\nrounds: 5"
           }
         ]
       }
