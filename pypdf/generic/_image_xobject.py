@@ -354,14 +354,15 @@ def __handle_flate__valid_mode(
         *, img: Image.Image, nb: int, base: Any, lookup: Any, mode: ImageMode, conv: str, hival: int,
         is_hival_limited: bool, obj_as_text: str,
 ) -> tuple[Image.Image, ImageMode]:
-    if img.mode == "1" and nb == 0:
+    if nb == 0:
         # A two-color lookup needs at least one byte per color, but the
-        # base color space resolves to a 1-bit or palette image.
+        # base color space resolves to a 1-bit or palette image, or is unknown.
         logger_warning(
-            "Cannot apply lookup for base %(base)s to image with mode 1. "
+            "Cannot apply lookup for base %(base)s to image with mode %(mode)s. "
             "Please share PDF with pypdf dev team",
             source=__name__,
             base=base,
+            mode=img.mode,
         )
     elif img.mode == "1":
         # Two values ("high" and "low").
