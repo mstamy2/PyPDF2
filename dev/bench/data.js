@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796040505929,
+  "lastUpdate": 1796041724449,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -132995,6 +132995,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.007429381459215576",
             "extra": "mean: 342.1412219999979 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "158475962+Krushil-Dhankecha@users.noreply.github.com",
+            "name": "Krushil Dhankecha",
+            "username": "Krushil-Dhankecha"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f7a6880c2cb2014cab1c4ef65ec3374de0c8e235",
+          "message": "BUG: Track the font through q/Q when removing text by font name (#4516)\n\n* BUG: Track the font through q/Q when removing text by font name\n\nTf sets the text font, which belongs to the text state and is therefore\nsaved and restored by q and Q. _remove_objects_from_page__clean only\nfollowed Tf, so after a Q it attributed text to whichever font a Tf had\nnamed last, which is not the font in force.\n\n* Type the font stack and cover the unbalanced Q path\n\nfont_id comes from the Tf operands and the stack only ever holds those,\nso both are NameObject | None rather than Any. Two local tests replace\nthe coverage the downloaded file could not reach: one for the font a Q\nrestores, one for a Q that restores nothing.\n\n* Apply suggestion from @stefan6419846\n\n---------\n\nCo-authored-by: Stefan <96178532+stefan6419846@users.noreply.github.com>",
+          "timestamp": "2026-11-30T13:26:31+01:00",
+          "tree_id": "8f2435b84b251c3cba1561ea845bbd89bb54ea12",
+          "url": "https://github.com/py-pdf/pypdf/commit/f7a6880c2cb2014cab1c4ef65ec3374de0c8e235"
+        },
+        "date": 1796041708597,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 2.8356115080434705,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007440386839374859",
+            "extra": "mean: 352.65761800000064 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 22.44072068340826,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0021332195377524368",
+            "extra": "mean: 44.561848708333095 msec\nrounds: 24"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.3512620281422489,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02069612064945427",
+            "extra": "mean: 2.846877601 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 22.788358072010983,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0017156058105344874",
+            "extra": "mean: 43.882055777779605 msec\nrounds: 18"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.1482258666592147,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03608328812455556",
+            "extra": "mean: 6.746460807 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.6026340703828794,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0033805608660162326",
+            "extra": "mean: 623.9727574000057 msec\nrounds: 5"
           }
         ]
       }
