@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796039825687,
+  "lastUpdate": 1796040386606,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -132929,6 +132929,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0024936092481757976",
             "extra": "mean: 441.9057015999982 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "2573438329@qq.com",
+            "name": "Nor.na",
+            "username": "Master-Norna"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "13df9dd2d302399662c00d0c87eed9f5b7b7f742",
+          "message": "BUG: Keep /Indexed images with a CMYK base as PNG (#4550)\n\n#4532 moved the palette conversion of an /Indexed image into\n__handle_flate__valid_mode(), and its local `mode = \"RGB\"` no longer\nreached _handle_flate(). The caller still saw the base color space mode\n(CMYK) and reported the image as an uncompressed TIFF, although the\nconversion had produced RGB pixels. Before #4532 the same conversion ran\nin _handle_flate() itself and the image was a PNG.\n\nReturn the resulting mode from the helper and use it for the container\nchoice. Invalid lookup tables, 1-bit images and unknown base color spaces\nkeep the previous mode and format.\n\nCo-authored-by: Agent-Yan <352840372+Agent-Yan@users.noreply.github.com>",
+          "timestamp": "2026-11-30T13:04:59+01:00",
+          "tree_id": "15c4e8db68f1dd9e652b1abcc0a7ac91661250b3",
+          "url": "https://github.com/py-pdf/pypdf/commit/13df9dd2d302399662c00d0c87eed9f5b7b7f742"
+        },
+        "date": 1796040376970,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 5.049027694801479,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01435100083615531",
+            "extra": "mean: 198.05793520000066 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 33.64922153839282,
+            "unit": "iter/sec",
+            "range": "stddev: 0.008755339800703863",
+            "extra": "mean: 29.718369527777273 msec\nrounds: 36"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.6221054643516464,
+            "unit": "iter/sec",
+            "range": "stddev: 0.018519193320274043",
+            "extra": "mean: 1.6074444886000037 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 41.594882024294996,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0009540030374628483",
+            "extra": "mean: 24.041419312498924 msec\nrounds: 32"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.2635825487522538,
+            "unit": "iter/sec",
+            "range": "stddev: 0.032060720139422925",
+            "extra": "mean: 3.793877875199996 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.9227697094038145,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007429381459215576",
+            "extra": "mean: 342.1412219999979 msec\nrounds: 5"
           }
         ]
       }
