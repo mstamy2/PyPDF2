@@ -1121,9 +1121,19 @@ class PdfReader(PdfDocCommon):
         while True:
             num = cast(int, read_object(stream, self))
             if not isinstance(num, int):
-                raise PdfReadError(
-                    f"Invalid xref subsection header: expected an object number, got {num!r}"
+                if self.strict:
+                    raise PdfReadError(
+                        f"Invalid xref subsection header: expected an object number, got {num!r}"
+                    )
+                logger_warning(
+                    "Invalid xref subsection header: expected an object number, "
+                    "got %(num)s. Rebuilding xref table.",
+                    source=__name__,
+                    num=num,
                 )
+                self._rebuild_xref_table(stream)
+                stream.read()
+                return
             if first_time and num != 0:
                 self.xref_index = num
                 if self.strict:

@@ -3877,15 +3877,11 @@ def test_read_xref__unreadable_xref_stm(caplog: pytest.LogCaptureFixture) -> Non
     assert "XRef object at 1008 can not be read, some object may be missing" in caplog.messages
 
 
-@pytest.mark.samples
-def test_read_xref__invalid_subsection_header() -> None:
+def test_read_xref__invalid_subsection_header(caplog: pytest.LogCaptureFixture) -> None:
     """
-    A xref subsection header that does not start with a number raises a PdfReadError.
-
-    Instead of a TypeError deep inside the xref parser, the invalid subsection
-    header (a name where the first object number belongs) is reported like the
-    other malformed-xref cases.
-    https://github.com/py-pdf/pypdf/issues/4518
+    A xref subsection header that does not start with an object number raises a
+    PdfReadError in strict mode and is repaired by rebuilding the xref table
+    with a warning in non-strict mode.
     """
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
@@ -3895,7 +3891,13 @@ def test_read_xref__invalid_subsection_header() -> None:
     broken = buffer.getvalue().replace(b"xref\n0 ", b"xref\n/0 ", 1)
 
     with pytest.raises(PdfReadError, match=r"^Invalid xref subsection header"):
-        PdfReader(BytesIO(broken))
+        PdfReader(BytesIO(broken), strict=True)
+
+    reader = PdfReader(BytesIO(broken), strict=False)
+    assert len(reader.pages) == 1
+    assert any(
+        "Invalid xref subsection header" in message for message in caplog.messages
+    )
 
 
 def test_read_xref__prev_pointing_to_nowhere() -> None:
