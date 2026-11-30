@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796052092435,
+  "lastUpdate": 1796057376356,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -133259,6 +133259,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0027815412365342447",
             "extra": "mean: 566.5562667999893 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c4fbb8eb95c325ce1d3e98a1a6a60bd73a40dfd5",
+          "message": "BUG: Store the reference of a page object given to Destination (#4555)\n\nCloses #3233.\n\nProblem:\nDestination.page was typed `IndirectObject | None`. #3298 corrected the\noriginal `Optional[int]`, but the property returns the first element of the\ndestination array as it is, which can also be:\n\n* a NullObject: an invalid destination, e.g. section.6 of\n  resources/outlines-with-invalid-destinations.pdf,\n* a NumberObject: a page number, e.g. the named destinations of central.pdf\n  (#471), and the writer for a page that is added later (#2450),\n* a page dictionary, as Destination() accepts one.\n\nA page dictionary is never a valid page entry: ISO 32000-2:2020, 12.3.2.2,\nrequires an indirect reference to the page object, or a page number in a\nremote or embedded go-to action (12.6.4.3, 12.6.4.4). Destination() stored\nit as given, so pypdf wrote the whole page inline and the destination lost\nits page:\n\n    writer.open_destination = Destination(\"t\", writer.pages[1], Fit.fit())\n    # written: /OpenAction [ << /Type /Page ... /Parent 2 0 R >> /Fit ]\n    # read back: get_destination_page_number() is None instead of 1\n\nand get_destination_page_number() of such a destination raised\nAssertionError (PdfReader) or TypeError: unhashable type (PdfWriter), as did\nPdfWriter._resolve_links() for a named link to it.\n\nSolution:\n* Destination() replaces a page dictionary by its indirect reference, and a\n  dictionary without one by null, with a warning.\n* Destination.page is typed `NumberObject | IndirectObject | NullObject | None`;\n  the docstring names the cases.\n* NamedReferenceLink.find_referenced_page() returns None for a page number or\n  null, as its type says; neither can be a page merged into the writer.\n\nBehavior:\n* Same: destinations holding a page reference, null or a page number, which\n  is everything the reader builds from conforming files.\n* Changed: a destination built with a PageObject refers to the page; it is\n  written as a reference and its page number is found.\n* Changed: a destination built with a dictionary that is no indirect object\n  points to null and logs a warning, also when a file has such a dictionary\n  in a destination array (none of 460 local PDFs has one).\n* Changed: find_referenced_page() returns None instead of a NumberObject or\n  NullObject; _resolve_links() skipped those links before as well.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T17:47:25+01:00",
+          "tree_id": "09ed397168d6d337adba7ff56b335077f4c2bb70",
+          "url": "https://github.com/py-pdf/pypdf/commit/c4fbb8eb95c325ce1d3e98a1a6a60bd73a40dfd5"
+        },
+        "date": 1796057361244,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 2.868231609360571,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007921398203827052",
+            "extra": "mean: 348.64687939999897 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 22.726200528374,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0020168008434040324",
+            "extra": "mean: 44.00207587500097 msec\nrounds: 24"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.3593703009828783,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009152347129642958",
+            "extra": "mean: 2.782645080200001 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 22.387775950061307,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0016397326240105696",
+            "extra": "mean: 44.66723278947508 msec\nrounds: 19"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.1476729430973683,
+            "unit": "iter/sec",
+            "range": "stddev: 0.04687630650568744",
+            "extra": "mean: 6.771721203800001 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.6017230690962778,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0033509090432047657",
+            "extra": "mean: 624.327650199993 msec\nrounds: 5"
           }
         ]
       }
