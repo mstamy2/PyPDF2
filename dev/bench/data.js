@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796060583145,
+  "lastUpdate": 1796060699021,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -181903,6 +181903,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.020841004826694307",
             "extra": "mean: 687.2121849999985 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "99543778+RavSinghChandan@users.noreply.github.com",
+            "name": "Chandan Kumar",
+            "username": "RavSinghChandan"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ec6b97dbab8cd1229a7b07d71adce569a66adf76",
+          "message": "BUG: Scale every viewport of a page and accept an empty /VP in scale() (#4491)\n\n* BUG: Scale every viewport of a page and accept an empty /VP in scale()\n\n* TST: Name the viewport test helper after the action it performs",
+          "timestamp": "2026-11-30T18:41:18+01:00",
+          "tree_id": "497e621fca4ca044c833562e5c39cc0309a197ab",
+          "url": "https://github.com/py-pdf/pypdf/commit/ec6b97dbab8cd1229a7b07d71adce569a66adf76"
+        },
+        "date": 1796060686082,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 17.84653688486827,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01959027228253905",
+            "extra": "mean: 56.03328009524809 msec\nrounds: 21"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 38.41875631344504,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00811191486753758",
+            "extra": "mean: 26.028952937501515 msec\nrounds: 32"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.5157176540676267,
+            "unit": "iter/sec",
+            "range": "stddev: 0.025894991490811346",
+            "extra": "mean: 659.7534820000078 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 43.666881655787165,
+            "unit": "iter/sec",
+            "range": "stddev: 0.014727588069352785",
+            "extra": "mean: 22.90065060937252 msec\nrounds: 64"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.42708545203752607,
+            "unit": "iter/sec",
+            "range": "stddev: 0.006528152861175301",
+            "extra": "mean: 2.3414517990000148 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.540860545492441,
+            "unit": "iter/sec",
+            "range": "stddev: 0.052091462914799706",
+            "extra": "mean: 648.9879976000111 msec\nrounds: 5"
           }
         ]
       }
