@@ -1151,18 +1151,24 @@ class PdfWriter(PdfDocCommon):
                         if v not in normal_ap:
                             v = NameObject("/Off")
                         appearance_stream_obj = normal_ap.get(v)
+                        # Other cases will be updated through the for loop
+                        annotation[NameObject(AnnotationDictionaryAttributes.AS)] = v
+                        annotation[NameObject(FieldDictionaryAttributes.V)] = v
                     else:
-                        # No appearance dictionary: such widgets do occur in
-                        # real documents (PDF 32000-1 allows the viewer to
-                        # generate the appearance, e.g. with /NeedAppearances).
-                        # Set the value anyway and warn instead of crashing.
+                        # No /AP dictionary: there is no appearance to select,
+                        # so only the value is set (the viewer generates the
+                        # appearance, e.g. with /NeedAppearances).
                         logger_warning(
                             "No /AP dictionary in annotation; the appearance will not be updated",
                             source=__name__,
                         )
-                    # Other cases will be updated through the for loop
-                    annotation[NameObject(AnnotationDictionaryAttributes.AS)] = v
-                    annotation[NameObject(FieldDictionaryAttributes.V)] = v
+                        appearance_stream_obj = None
+                        if not (value is None and flatten):
+                            annotation[NameObject(FieldDictionaryAttributes.V)] = v
+                            # A stale /AS cannot select anything without /AP.
+                            annotation.pop(
+                                NameObject(AnnotationDictionaryAttributes.AS), None
+                            )
                 elif (
                     parent_annotation.get(FieldDictionaryAttributes.FT) == "/Tx"
                     or parent_annotation.get(FieldDictionaryAttributes.FT) == "/Ch"
