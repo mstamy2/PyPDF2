@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796047597897,
+  "lastUpdate": 1796051997031,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -133193,6 +133193,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.007276823597246217",
             "extra": "mean: 329.7936877999973 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "99543778+RavSinghChandan@users.noreply.github.com",
+            "name": "Chandan Kumar",
+            "username": "RavSinghChandan"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9ae5aaeff29d23a9c48a812fffb53258700eae9f",
+          "message": "ROB: Read a null /AcroForm or /Annots as missing in update_page_form_field_values() and xfa (#4548)",
+          "timestamp": "2026-11-30T16:17:44+01:00",
+          "tree_id": "8e41db55169ee6a6affd570409a13c07a2c18635",
+          "url": "https://github.com/py-pdf/pypdf/commit/9ae5aaeff29d23a9c48a812fffb53258700eae9f"
+        },
+        "date": 1796051980845,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 2.9798109660248606,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007791265065264043",
+            "extra": "mean: 335.5917578000003 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 22.757845155263144,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0021632610753736696",
+            "extra": "mean: 43.94089129166664 msec\nrounds: 24"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.40003626232709383,
+            "unit": "iter/sec",
+            "range": "stddev: 0.013035386537042394",
+            "extra": "mean: 2.4997733809999945 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 21.754170027843596,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0018294576584369634",
+            "extra": "mean: 45.968198222229574 msec\nrounds: 18"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.14758243132867654,
+            "unit": "iter/sec",
+            "range": "stddev: 0.043019606990275204",
+            "extra": "mean: 6.775874275800004 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.7650497551605564,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0027815412365342447",
+            "extra": "mean: 566.5562667999893 msec\nrounds: 5"
           }
         ]
       }
