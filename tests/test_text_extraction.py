@@ -441,7 +441,7 @@ def test_layout_mode_space_vertically_font_height_weight():
         text = page.extract_text(extraction_mode="layout", layout_mode_space_vertically=True).encode("utf-8")
 
         # Compare the text of the PDF to a known source
-        for expected_line, actual_line in zip(text.splitlines(), pdftext.splitlines()):
+        for expected_line, actual_line in zip(text.splitlines(), pdftext.splitlines(), strict=True):
             assert expected_line == actual_line
 
         pdftext = pdftext.replace(b"\r\n", b"\n")  # fix for windows
@@ -455,7 +455,7 @@ def test_layout_mode_space_vertically_font_height_weight():
                                  layout_mode_font_height_weight=0.85).encode("utf-8")
 
         # Compare the text of the PDF to a known source
-        for expected_line, actual_line in zip(text.splitlines(), pdftext.splitlines()):
+        for expected_line, actual_line in zip(text.splitlines(), pdftext.splitlines(), strict=True):
             assert expected_line == actual_line
 
         pdftext = pdftext.replace(b"\r\n", b"\n")  # fix for windows
@@ -891,6 +891,8 @@ def test_extract_text__none_objects():
 
     reader.pages[0].extract_text()
     reader.pages[8].extract_text()
+    # Page 8's /Font entries reference objects the file does not hold.
+    assert reader.pages[8].extract_text(extraction_mode="layout") == ""
 
 
 @pytest.mark.enable_socket
@@ -1569,10 +1571,14 @@ def test_character_and_word_spacing_count_towards_the_advance(content: bytes, ex
         pytest.param("utf-16-be", b"\x00\x01\x00\x20", (2, 0), id="two-byte-codes-without-word-spacing"),
         pytest.param("utf-16-be", b"\xd8\x00\xdc\x00", (2, 0), id="two-byte-codes-forming-a-surrogate-pair"),
         pytest.param("cp932", b"\x82\xa0 A", (3, 1), id="mixed-single-and-two-byte-codes"),
+        # A content stream that was not parsed as bytes, like one changed by a PdfWriter
+        pytest.param({65: "A", 32: " "}, TextStringObject("A A"), (3, 1), id="text-string"),
+        # The space added for a gap in a TJ array is no code shown by the content stream
+        pytest.param({65: "A", 32: " "}, " ", (0, 0), id="space-added-for-a-tj-gap"),
     ],
 )
 def test_get_text_operands__counts_character_codes(
-    encoding: str | dict[int, str], operand: bytes, expected: tuple[int, int]
+    encoding: str | dict[int, str], operand: bytes | str, expected: tuple[int, int]
 ) -> None:
     """Character codes and single-byte codes 32 are counted per code, not per byte or decoded character."""
     font = Font(name="Test", encoding=encoding, character_map={}, character_widths={"default": 500})

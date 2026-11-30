@@ -368,7 +368,7 @@ def test_cmyk_dct_with_identity_decode_is_not_inverted():
         ((449, 629), (153, 137, 74, 82)),     # dark suit
     ):
         actual = image.getpixel(xy)
-        assert all(abs(a - e) <= 8 for a, e in zip(actual, expected)), (
+        assert all(abs(a - e) <= 8 for a, e in zip(actual, expected, strict=True)), (
             f"pixel {xy}: got {actual}, expected close to {expected}. "
             f"Without the fix this decodes to roughly "
             f"{tuple(255 - value for value in expected)}."
@@ -387,7 +387,7 @@ def test_separation_1byte_to_rgb_inverted():
     assert image_similarity(reader.pages[0].images[0].image, img) >= 0.99
     obj = reader.pages[0].images[0].indirect_reference.get_object()
     obj.set_data(obj.get_data() + b"\x00")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^not enough image data$"):
         reader.pages[0].images[0]
 
 
@@ -583,13 +583,13 @@ def test_extract_image_from_object(caplog):
         "/X1"
     ].decode_as_image()
     assert isinstance(image, Image.Image)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match=r"^'/Width'$"):
         co = reader.pages[0].get_contents()
         co.decode_as_image()
     assert "does not seem to be an Image" in caplog.text
     caplog.clear()
     co.indirect_reference = "for_test"
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match=r"^'/Width'$"):
         co = reader.pages[0].get_contents()
         co.decode_as_image()
     assert "does not seem to be an Image" in caplog.text
@@ -1080,13 +1080,19 @@ def test_xobj_to_image__lzw_ascii85_image_format(filter_name, container_format, 
 
 
 def test_handle_flate__indexed_cmyk_palette():
+    """An /Indexed image with a CMYK base is converted to RGB and returned as a PNG.
+
+    This test is a regression test for issue #4532.
+    """
     # CMYK: white, cyan, mid-tone, black
     lookup = bytes([0, 0, 0, 0,  255, 0, 0, 0,  128, 64, 32, 16,  0, 0, 0, 255])
     color_space = ArrayObject(
         [NameObject("/Indexed"), NameObject("/DeviceCMYK"), NumberObject(3), ByteStringObject(lookup)]
     )
 
-    img = _handle_flate((4, 1), bytes([0, 1, 2, 3]), "P", color_space, 1, "")[0]
+    img, image_format, extension, _ = _handle_flate(
+        (4, 1), bytes([0, 1, 2, 3]), "P", color_space, 1, ""
+    )
 
     # The palette has to be converted to RGB regardless of the installed Pillow version:
     # Starting with Pillow 12.2.0, `putpalette(..., rawmode="CMYK")` keeps a CMYK palette.
@@ -1097,6 +1103,9 @@ def test_handle_flate__indexed_cmyk_palette():
         (119, 179, 209),
         (0, 0, 0),
     ]
+    # The converted palette is RGB, so the container is a PNG, not an uncompressed TIFF.
+    assert image_format == "PNG"
+    assert extension == ".png"
 
 
 def test_inline_image__perceptual() -> None:
