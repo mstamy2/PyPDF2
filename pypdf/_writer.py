@@ -1164,9 +1164,10 @@ class PdfWriter(PdfDocCommon):
                 annotation itself.
 
         """
-        if CatalogAttributes.ACRO_FORM not in self._root_object:
+        acro_form = self._root_object.get(CatalogAttributes.ACRO_FORM, NullObject()).get_object()
+        if is_null_or_none(acro_form):
             raise PyPdfError("No /AcroForm dictionary in PDF of PdfWriter Object")
-        acro_form = cast(DictionaryObject, self._root_object[CatalogAttributes.ACRO_FORM])
+        acro_form = cast(DictionaryObject, acro_form)
         if InteractiveFormDictEntries.Fields not in acro_form:
             raise PyPdfError("No /Fields dictionary in PDF of PdfWriter Object")
         if isinstance(auto_regenerate, bool):
@@ -1176,15 +1177,17 @@ class PdfWriter(PdfDocCommon):
             page = list(self.pages)
         if isinstance(page, list):
             for p in page:
-                if PageAttributes.ANNOTS in p:  # just to prevent warnings
+                if not is_null_or_none(p.get(PageAttributes.ANNOTS, NullObject()).get_object()):
+                    # just to prevent warnings
                     self.update_page_form_field_values(p, fields, flags, None, flatten=flatten)
             return
-        if PageAttributes.ANNOTS not in page:
+        annotations = page.get(PageAttributes.ANNOTS, NullObject()).get_object()
+        if is_null_or_none(annotations):
             logger_warning("No fields to update on this page", source=__name__)
             return
         appearance_stream_obj: StreamObject | None = None
 
-        for annotation in page[PageAttributes.ANNOTS]:  # type: ignore[attr-defined]
+        for annotation in annotations:
             annotation = cast(DictionaryObject, annotation.get_object())
             if annotation.get("/Subtype", "") != "/Widget":
                 continue
@@ -2321,7 +2324,8 @@ class PdfWriter(PdfDocCommon):
             to_delete: ObjectDeletionFlag,
             text_filters: dict[str, Any] | None = None,
     ) -> None:
-        font_id = None
+        font_id: NameObject | None = None
+        font_id_stack: list[NameObject | None] = []
         font_ids_to_delete = []
         if text_filters and to_delete & ObjectDeletionFlag.TEXT:
             font_ids_to_delete = text_filters.get("font_ids", [])
@@ -2329,7 +2333,12 @@ class PdfWriter(PdfDocCommon):
         i = 0
         while i < len(content.operations):
             operands, operator = content.operations[i]
-            if operator == b"Tf":
+            if operator == b"q":
+                font_id_stack.append(font_id)
+            elif operator == b"Q":
+                if font_id_stack:
+                    font_id = font_id_stack.pop()
+            elif operator == b"Tf":
                 font_id = operands[0]
             if (
                 (

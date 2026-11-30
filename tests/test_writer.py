@@ -813,6 +813,40 @@ def test_remove_objects_from_page__text_filters_only_narrow_text():
     assert b"re" not in data
 
 
+def test_remove_objects_from_page__text_filters_follow_the_graphics_state():
+    """Q restores the font a Tf set before the matching q, so the text after it uses that font."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+    writer._merge_content_stream_to_page(
+        page, b"BT /F1 12 Tf q /F2 12 Tf (inner) Tj Q (outer) Tj ET"
+    )
+
+    writer.remove_objects_from_page(
+        writer.pages[0], ObjectDeletionFlag.TEXT, text_filters={"font_ids": ["/F2"]}
+    )
+
+    data = writer.pages[0].get_contents().get_data()
+    assert b"(inner)" not in data
+    assert b"(outer)" in data
+
+
+def test_remove_objects_from_page__text_filters_with_unbalanced_q():
+    """A Q that restores nothing keeps the font in force instead of raising."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+    writer._merge_content_stream_to_page(
+        page, b"BT /F1 12 Tf (before) Tj Q (after) Tj ET"
+    )
+
+    writer.remove_objects_from_page(
+        writer.pages[0], ObjectDeletionFlag.TEXT, text_filters={"font_ids": ["/F1"]}
+    )
+
+    data = writer.pages[0].get_contents().get_data()
+    assert b"(before)" not in data
+    assert b"(after)" not in data
+
+
 def test_remove_text_all_operators(pdf_file_path):
     stream = (
         b"BT "
@@ -2438,6 +2472,32 @@ def test_new_removes():
 
 
 @pytest.mark.enable_socket
+def test_remove_text__font_filter_follows_the_graphics_state():
+    """`Tf` sets the text state, which `Q` restores, so the font in force for a
+    text-showing operator is not always the last one named by a `Tf`.
+    """
+    url = "https://github.com/py-pdf/pypdf/files/10832029/tt2.pdf"
+    name = "GeoBaseWithComments.pdf"
+    reader = PdfReader(BytesIO(get_data_from_url(url=url, name=name)))
+
+    # Page 3 sets Arial,Bold inside a q/Q pair and shows these two headings
+    # after the Q, relying on the restored font.
+    headings = ("FUTURE WORK", "Key word Description")
+
+    writer = PdfWriter(clone_from=reader)
+    writer.remove_text(font_names=["Arial,Bold"])
+    text = writer.pages[2].extract_text()
+    for heading in headings:
+        assert heading not in text
+
+    writer = PdfWriter(clone_from=reader)
+    writer.remove_text(font_names=["Arial"])
+    text = writer.pages[2].extract_text()
+    for heading in headings:
+        assert heading in text
+
+
+@pytest.mark.enable_socket
 def test_late_iss1654():
     url = "https://github.com/py-pdf/pypdf/files/10935632/bid1.pdf"
     name = "bid1.pdf"
@@ -2936,6 +2996,58 @@ def test_da_missing_in_annot():
     writer.update_page_form_field_values(
         writer.pages[0], {"PCN-2": "1"}, auto_regenerate=False
     )
+
+
+def _create_writer_with_form_page(*, acro_form=None, annotations=None) -> PdfWriter:
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    if acro_form is not None:
+        writer.root_object[NameObject("/AcroForm")] = acro_form(writer)
+    if annotations is not None:
+        page[NameObject("/Annots")] = annotations(writer)
+    return writer
+
+
+@pytest.mark.parametrize(
+    "acro_form",
+    [
+        pytest.param(lambda _writer: NullObject(), id="null"),
+        pytest.param(lambda writer: writer._add_object(NullObject()), id="reference-to-null"),
+    ],
+)
+def test_update_page_form_field_values__null_acro_form(acro_form):
+    """A null /AcroForm, or a reference to the null object, is read as missing."""
+    writer = _create_writer_with_form_page(acro_form=acro_form)
+
+    with pytest.raises(PyPdfError) as exc:
+        writer.update_page_form_field_values(writer.pages[0], {"foo": "text"})
+    assert exc.value.args[0] == "No /AcroForm dictionary in PDF of PdfWriter Object"
+    with pytest.raises(PyPdfError) as exc:
+        writer.update_page_form_field_values(None, {"foo": "text"})
+    assert exc.value.args[0] == "No /AcroForm dictionary in PDF of PdfWriter Object"
+
+
+@pytest.mark.parametrize(
+    "annotations",
+    [
+        pytest.param(lambda _writer: NullObject(), id="null"),
+        pytest.param(lambda writer: writer._add_object(NullObject()), id="reference-to-null"),
+    ],
+)
+def test_update_page_form_field_values__null_annotations(caplog, annotations):
+    """A null /Annots, or a reference to the null object, is read as missing."""
+    writer = _create_writer_with_form_page(
+        acro_form=lambda _writer: DictionaryObject({NameObject("/Fields"): ArrayObject()}),
+        annotations=annotations,
+    )
+
+    writer.update_page_form_field_values(writer.pages[0], {"foo": "text"})
+    assert "No fields to update on this page" in caplog.text
+
+    # The pages without annotations are skipped without a warning, as when it is missing
+    caplog.clear()
+    writer.update_page_form_field_values(None, {"foo": "text"})
+    assert caplog.text == ""
 
 
 def test_missing_fields(pdf_file_path):
