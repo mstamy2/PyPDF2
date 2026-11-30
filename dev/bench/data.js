@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796057501448,
+  "lastUpdate": 1796058686225,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -133325,6 +133325,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0033509090432047657",
             "extra": "mean: 624.327650199993 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "81588100+zeyadrabie@users.noreply.github.com",
+            "name": "Zeyad Rabie",
+            "username": "zeyadrabie"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "859631396bb7dd9103e212c9d36c653d8f2205c2",
+          "message": "MAINT: Remove Ruff ignore B905 (#4512)\n\nAdd strict= to the 35 zip() calls that Ruff B905 flags and stop ignoring B905. strict=True where the inputs have the same length by construction, strict=False where the lengths come from the PDF or differ on purpose, so behavior does not change.\n\nPart of #3327.\n\nCo-authored-by: Zeyad <81588100+Corencas@users.noreply.github.com>",
+          "timestamp": "2026-11-30T18:09:38+01:00",
+          "tree_id": "76c7e453a7bd50d0596c679473a94bc379ff6fa8",
+          "url": "https://github.com/py-pdf/pypdf/commit/859631396bb7dd9103e212c9d36c653d8f2205c2"
+        },
+        "date": 1796058673635,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 3.8837829105666444,
+            "unit": "iter/sec",
+            "range": "stddev: 0.006541932731297396",
+            "extra": "mean: 257.48092079999907 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 26.997399545681706,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009784758392916598",
+            "extra": "mean: 37.040604533333735 msec\nrounds: 30"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.5202633440859253,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009667153303922925",
+            "extra": "mean: 1.9221035103999995 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 28.60916726158675,
+            "unit": "iter/sec",
+            "range": "stddev: 0.001218140585113941",
+            "extra": "mean: 34.953831086956875 msec\nrounds: 23"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.1898992816743639,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05092579445535989",
+            "extra": "mean: 5.265949355800004 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.2551998767120045,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007042692684948247",
+            "extra": "mean: 443.41967660000137 msec\nrounds: 5"
           }
         ]
       }
