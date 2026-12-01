@@ -942,6 +942,18 @@ def _deprecate_inline_image_filters(filter_name: str, old_name: str, new_name: s
     )
 
 
+def _matches_filter(filter_name: str, full_name: str, abbreviation: str) -> bool:
+    """
+    Check whether filter_name refers to the given filter.
+
+    Matching the deprecated abbreviated name reports the deprecation.
+    """
+    if filter_name not in (full_name, abbreviation):
+        return False
+    _deprecate_inline_image_filters(filter_name=filter_name, old_name=abbreviation, new_name=full_name)
+    return True
+
+
 def decode_stream_data(stream: StreamObject) -> bytes:
     """
     Decode the stream data based on the specified filters.
@@ -1005,41 +1017,20 @@ def decode_stream_data(stream: StreamObject) -> bytes:
                 source=__name__, value=params,
             )
             params = DictionaryObject()
-        if filter_name in (FilterTypes.ASCII_HEX_DECODE, FilterTypeAbbreviations.AHx):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.AHx, new_name=FilterTypes.ASCII_HEX_DECODE
-            )
+        if _matches_filter(filter_name, FilterTypes.ASCII_HEX_DECODE, FilterTypeAbbreviations.AHx):
             data = ASCIIHexDecode.decode(data)
-        elif filter_name in (FilterTypes.ASCII_85_DECODE, FilterTypeAbbreviations.A85):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.A85, new_name=FilterTypes.ASCII_85_DECODE
-            )
+        elif _matches_filter(filter_name, FilterTypes.ASCII_85_DECODE, FilterTypeAbbreviations.A85):
             data = ASCII85Decode.decode(data)
-        elif filter_name in (FilterTypes.LZW_DECODE, FilterTypeAbbreviations.LZW):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.LZW, new_name=FilterTypes.LZW_DECODE
-            )
+        elif _matches_filter(filter_name, FilterTypes.LZW_DECODE, FilterTypeAbbreviations.LZW):
             data = LZWDecode.decode(data, params)
-        elif filter_name in (FilterTypes.FLATE_DECODE, FilterTypeAbbreviations.FL):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.FL, new_name=FilterTypes.FLATE_DECODE
-            )
+        elif _matches_filter(filter_name, FilterTypes.FLATE_DECODE, FilterTypeAbbreviations.FL):
             data = FlateDecode.decode(data, params)
-        elif filter_name in (FilterTypes.RUN_LENGTH_DECODE, FilterTypeAbbreviations.RL):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.RL, new_name=FilterTypes.RUN_LENGTH_DECODE
-            )
+        elif _matches_filter(filter_name, FilterTypes.RUN_LENGTH_DECODE, FilterTypeAbbreviations.RL):
             data = RunLengthDecode.decode(data)
-        elif filter_name in (FilterTypes.CCITT_FAX_DECODE, FilterTypeAbbreviations.CCF):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.CCF, new_name=FilterTypes.CCITT_FAX_DECODE
-            )
+        elif _matches_filter(filter_name, FilterTypes.CCITT_FAX_DECODE, FilterTypeAbbreviations.CCF):
             height = stream.get(ImageAttributes.HEIGHT, 0)
             data = CCITTFaxDecode.decode(data, params, height)
-        elif filter_name in (FilterTypes.DCT_DECODE, FilterTypeAbbreviations.DCT):
-            _deprecate_inline_image_filters(
-                filter_name=filter_name, old_name=FilterTypeAbbreviations.DCT, new_name=FilterTypes.DCT_DECODE
-            )
+        elif _matches_filter(filter_name, FilterTypes.DCT_DECODE, FilterTypeAbbreviations.DCT):
             data = DCTDecode.decode(data)
         elif filter_name == FilterTypes.JPX_DECODE:
             data = JPXDecode.decode(data)
