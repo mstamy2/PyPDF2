@@ -2512,7 +2512,7 @@ class PageObject(DictionaryObject):
 
 
 def _get_kid_position(
-    kids: ArrayObject, ind: IndirectObject | None, index: int, pages: Sequence[PageObject]
+    kids: ArrayObject, ind: IndirectObject, index: int, pages: Sequence[PageObject]
 ) -> int:
     """
     Position in ``kids`` of the reference to the page at document ``index``.
@@ -2586,6 +2586,7 @@ class _VirtualList(Sequence[PageObject]):
             raise IndexError("Index out of range")
         ind = self[index].indirect_reference
         assert ind is not None
+        page_ref = ind  # ind moves up the tree below; page_ref keeps the narrowed type
         parent: PdfObject | None = cast(DictionaryObject, ind.get_object()).get(
             "/Parent", None
         )
@@ -2594,7 +2595,7 @@ class _VirtualList(Sequence[PageObject]):
             parent = cast(DictionaryObject, parent.get_object())
             try:
                 kids = cast(ArrayObject, parent["/Kids"])
-                i = _get_kid_position(kids, ind, index, self) if first else kids.index(ind)
+                i = _get_kid_position(kids, page_ref, index, self) if first else kids.index(ind)
                 del kids[i]
                 first = False
                 try:
