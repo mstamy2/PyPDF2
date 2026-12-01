@@ -177,7 +177,39 @@ def decompress(data: bytes) -> bytes:
         return bytes(result)
 
 
-class FlateDecode:
+class StreamFilter:
+    """
+    Base class for the filters that :func:`decode_stream_data` can apply.
+
+    Each subclass names the filter it implements and decodes the data of a
+    stream with :meth:`decode_stream`, so that the caller does not need to
+    know which filter it is working with.
+    """
+
+    #: The filter name as used in the /Filter entry of a stream.
+    filter_type: str
+    #: The deprecated abbreviated filter name, if the filter has one.
+    abbreviation: str | None = None
+
+    @classmethod
+    def matches(cls, filter_name: str) -> bool:
+        """Check whether filter_name refers to this filter."""
+        return _matches_filter(filter_name, cls.filter_type, cls.abbreviation)
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        """Decode data that is part of the given stream."""
+        raise NotImplementedError
+
+
+class FlateDecode(StreamFilter):
+    filter_type = FilterTypes.FLATE_DECODE
+    abbreviation = FilterTypeAbbreviations.FL
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data, params)
+
     @staticmethod
     def decode(
         data: bytes,
@@ -368,11 +400,18 @@ class FlateDecode:
         return zlib.compress(data, level)
 
 
-class ASCIIHexDecode:
+class ASCIIHexDecode(StreamFilter):
     """
     The ASCIIHexDecode filter decodes data that has been encoded in ASCII
     hexadecimal form into a base-7 ASCII format.
     """
+    filter_type = FilterTypes.ASCII_HEX_DECODE
+    abbreviation = FilterTypeAbbreviations.AHx
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data)
+
 
     @staticmethod
     def decode(
@@ -426,7 +465,7 @@ class ASCIIHexDecode:
             raise PdfStreamError(f"Invalid hexadecimal character in ASCIIHexDecode stream: {error}") from error
 
 
-class RunLengthDecode:
+class RunLengthDecode(StreamFilter):
     """
     The RunLengthDecode filter decodes data that has been encoded in a
     simple byte-oriented format based on run length.
@@ -439,6 +478,13 @@ class RunLengthDecode:
     copied 257 − length (2 to 128) times during decompression. A length value
     of 128 denotes EOD.
     """
+    filter_type = FilterTypes.RUN_LENGTH_DECODE
+    abbreviation = FilterTypeAbbreviations.RL
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data)
+
 
     @staticmethod
     def decode(
@@ -509,7 +555,14 @@ class RunLengthDecode:
         return b"".join(lst)
 
 
-class LZWDecode:
+class LZWDecode(StreamFilter):
+    filter_type = FilterTypes.LZW_DECODE
+    abbreviation = FilterTypeAbbreviations.LZW
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data, params)
+
     class Decoder:
         STOP = 257
         CLEARDICT = 256
@@ -542,8 +595,15 @@ class LZWDecode:
         return LZWDecode.Decoder(data).decode()
 
 
-class ASCII85Decode:
+class ASCII85Decode(StreamFilter):
     """Decodes string ASCII85-encoded data into a byte format."""
+    filter_type = FilterTypes.ASCII_85_DECODE
+    abbreviation = FilterTypeAbbreviations.A85
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data)
+
 
     @staticmethod
     def decode(
@@ -576,7 +636,14 @@ class ASCII85Decode:
             raise
 
 
-class DCTDecode:
+class DCTDecode(StreamFilter):
+    filter_type = FilterTypes.DCT_DECODE
+    abbreviation = FilterTypeAbbreviations.DCT
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data)
+
     @staticmethod
     def decode(
         data: bytes,
@@ -599,7 +666,13 @@ class DCTDecode:
         return data
 
 
-class JPXDecode:
+class JPXDecode(StreamFilter):
+    filter_type = FilterTypes.JPX_DECODE
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data)
+
     @staticmethod
     def decode(
         data: bytes,
@@ -621,7 +694,13 @@ class JPXDecode:
         return data
 
 
-class BrotliDecode:
+class BrotliDecode(StreamFilter):
+    filter_type = FilterTypes.BROTLI_DECODE
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data)
+
     @staticmethod
     @lru_cache(maxsize=1)
     def _check_brotli_available() -> None:
@@ -724,7 +803,7 @@ class CCITTParameters:
         return ccitt_group
 
 
-class CCITTFaxDecode:
+class CCITTFaxDecode(StreamFilter):
     """
     §7.4.6, CCITTFaxDecode filter (ISO 32000).
 
@@ -733,6 +812,14 @@ class CCITTFaxDecode:
 
     §7.4.6, optional parameters for the CCITTFaxDecode filter.
     """
+    filter_type = FilterTypes.CCITT_FAX_DECODE
+    abbreviation = FilterTypeAbbreviations.CCF
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        height = stream.get(ImageAttributes.HEIGHT, 0)
+        return cls.decode(data, params, height)
+
 
     # We use the `L` with standard size, thus have 4 bytes, which corresponds to an upper limit of
     # 2 ** (struct.calcsize("<L") * 8) - 1 = 2 ** (4 * 8) - 1 = 2 ** 32 - 1 = 4_294_967_295
@@ -863,7 +950,13 @@ class CCITTFaxDecode:
 JBIG2DEC_BINARY = shutil.which("jbig2dec")  # DEPRECATED: Use pypdf.Configuration.
 
 
-class JBIG2Decode:
+class JBIG2Decode(StreamFilter):
+    filter_type = FilterTypes.JBIG2_DECODE
+
+    @classmethod
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+        return cls.decode(data, params)
+
     @staticmethod
     def decode(
         data: bytes,
@@ -942,16 +1035,40 @@ def _deprecate_inline_image_filters(filter_name: str, old_name: str, new_name: s
     )
 
 
-def _matches_filter(filter_name: str, full_name: str, abbreviation: str) -> bool:
+def _matches_filter(filter_name: str, full_name: str, abbreviation: str | None) -> bool:
     """
     Check whether filter_name refers to the given filter.
 
     Matching the deprecated abbreviated name reports the deprecation.
     """
-    if filter_name not in (full_name, abbreviation):
+    if filter_name == full_name:
+        return True
+    if abbreviation is None or filter_name != abbreviation:
         return False
     _deprecate_inline_image_filters(filter_name=filter_name, old_name=abbreviation, new_name=full_name)
     return True
+
+
+_STREAM_FILTERS: tuple[type[StreamFilter], ...] = (
+    ASCIIHexDecode,
+    ASCII85Decode,
+    LZWDecode,
+    FlateDecode,
+    RunLengthDecode,
+    CCITTFaxDecode,
+    DCTDecode,
+    JPXDecode,
+    BrotliDecode,
+    JBIG2Decode,
+)
+
+
+def _find_stream_filter(filter_name: str) -> type[StreamFilter] | None:
+    """Return the filter class for filter_name, or None if it is not supported."""
+    for stream_filter in _STREAM_FILTERS:
+        if stream_filter.matches(filter_name):
+            return stream_filter
+    return None
 
 
 def decode_stream_data(stream: StreamObject) -> bytes:
@@ -1017,27 +1134,9 @@ def decode_stream_data(stream: StreamObject) -> bytes:
                 source=__name__, value=params,
             )
             params = DictionaryObject()
-        if _matches_filter(filter_name, FilterTypes.ASCII_HEX_DECODE, FilterTypeAbbreviations.AHx):
-            data = ASCIIHexDecode.decode(data)
-        elif _matches_filter(filter_name, FilterTypes.ASCII_85_DECODE, FilterTypeAbbreviations.A85):
-            data = ASCII85Decode.decode(data)
-        elif _matches_filter(filter_name, FilterTypes.LZW_DECODE, FilterTypeAbbreviations.LZW):
-            data = LZWDecode.decode(data, params)
-        elif _matches_filter(filter_name, FilterTypes.FLATE_DECODE, FilterTypeAbbreviations.FL):
-            data = FlateDecode.decode(data, params)
-        elif _matches_filter(filter_name, FilterTypes.RUN_LENGTH_DECODE, FilterTypeAbbreviations.RL):
-            data = RunLengthDecode.decode(data)
-        elif _matches_filter(filter_name, FilterTypes.CCITT_FAX_DECODE, FilterTypeAbbreviations.CCF):
-            height = stream.get(ImageAttributes.HEIGHT, 0)
-            data = CCITTFaxDecode.decode(data, params, height)
-        elif _matches_filter(filter_name, FilterTypes.DCT_DECODE, FilterTypeAbbreviations.DCT):
-            data = DCTDecode.decode(data)
-        elif filter_name == FilterTypes.JPX_DECODE:
-            data = JPXDecode.decode(data)
-        elif filter_name == FilterTypes.BROTLI_DECODE:
-            data = BrotliDecode.decode(data)
-        elif filter_name == FilterTypes.JBIG2_DECODE:
-            data = JBIG2Decode.decode(data, params)
+        stream_filter = _find_stream_filter(filter_name)
+        if stream_filter is not None:
+            data = stream_filter.decode_stream(data, params, stream)
         elif filter_name == "/Crypt":
             if "/Name" in params or "/Type" in params:
                 raise NotImplementedError(
