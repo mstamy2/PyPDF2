@@ -56,11 +56,10 @@ GHOSTSCRIPT_BINARY = shutil.which("gs")
 
 
 def _get_write_target(convert) -> Any:
-    target = convert
-    if callable(convert):
-        with NamedTemporaryFile(suffix=".pdf", delete=False) as temporary:
-            target = temporary.name
-    return target
+    if convert is BytesIO:
+        return BytesIO()
+    with NamedTemporaryFile(suffix=".pdf", delete=False) as temporary:
+        return convert(temporary.name)
 
 
 def test_writer_exception_non_binary(tmp_path, caplog):
@@ -595,9 +594,9 @@ def test_insert_page__after_deleting_only_page_of_node():
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_traditional_usage(convert, needs_cleanup):
@@ -620,9 +619,9 @@ def test_writer_operations_by_traditional_usage(convert, needs_cleanup):
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_semi_traditional_usage(convert, needs_cleanup):
@@ -646,9 +645,9 @@ def test_writer_operations_by_semi_traditional_usage(convert, needs_cleanup):
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_semi_new_traditional_usage(convert, needs_cleanup):
@@ -667,9 +666,9 @@ def test_writer_operations_by_semi_new_traditional_usage(convert, needs_cleanup)
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operation_by_new_usage(convert, needs_cleanup):
