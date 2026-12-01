@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796136145544,
+  "lastUpdate": 1796136246204,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -182167,6 +182167,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.03451712951784058",
             "extra": "mean: 890.4746197999657 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "127579663+tony1233200@users.noreply.github.com",
+            "name": "tony1233200",
+            "username": "tony1233200"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8069d3dd37b0953597f22bd27887f8c6a8532813",
+          "message": "ROB: Set checkbox value when widget has no /AP dictionary (#4536)\n\n* ROBUSTNESS: Set checkbox value when widget has no /AP dictionary\n\nFix #4528\n\nPdfWriter.update_page_form_field_values() raised a raw KeyError('/AP')\nfor checkbox widgets without an appearance dictionary. Such widgets do\noccur in real documents: PDF 32000-1 allows the viewer to generate the\nappearance (e.g. with /NeedAppearances). Set the field value and /AS\nanyway and log a warning instead of crashing, like the other tolerance\npaths in the writer.\n\nAdd a regression test that builds a checkbox PDF without /AP (the same\nconstruction as in the issue report) and checks that the value is set,\n/AS is set, a warning is logged, and the value survives a write/read\nround-trip.\n\n* BUG: Only set /V (not /AS) for checkbox widgets without /AP",
+          "timestamp": "2026-12-01T15:40:10+01:00",
+          "tree_id": "d393dac8e65154e6ace51ab1e94c13f40ba88667",
+          "url": "https://github.com/py-pdf/pypdf/commit/8069d3dd37b0953597f22bd27887f8c6a8532813"
+        },
+        "date": 1796136231735,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 16.727830802853916,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0047840333415782536",
+            "extra": "mean: 59.78061422222128 msec\nrounds: 18"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 45.73662647144497,
+            "unit": "iter/sec",
+            "range": "stddev: 0.005102776558928966",
+            "extra": "mean: 21.86431482051559 msec\nrounds: 39"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.4732759916166829,
+            "unit": "iter/sec",
+            "range": "stddev: 0.08755830880029251",
+            "extra": "mean: 678.7594487999911 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 54.70380659930011,
+            "unit": "iter/sec",
+            "range": "stddev: 0.001487903638967922",
+            "extra": "mean: 18.280263516667123 msec\nrounds: 60"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.47240400985162956,
+            "unit": "iter/sec",
+            "range": "stddev: 0.043956438695166994",
+            "extra": "mean: 2.1168321587999968 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.683267163012629,
+            "unit": "iter/sec",
+            "range": "stddev: 0.033586022797451084",
+            "extra": "mean: 594.0827588000047 msec\nrounds: 5"
           }
         ]
       }
