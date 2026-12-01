@@ -2651,6 +2651,11 @@ def test_delete_page__inconsistent_count_falls_back_to_search():
 
 @pytest.mark.parametrize("broken", ["missing", "without-kids", "not-listing-the-node"])
 def test_delete_page__broken_grandparent_falls_back_to_search(broken):
+    """
+    Deleting a page from a nested tree works.
+
+    Even when the root page tree node has an invalid /Parent.
+    """
     def break_root_parent(root: DictionaryObject, child: DictionaryObject) -> None:
         writer = root.indirect_reference.pdf
         parent = {
@@ -2670,6 +2675,11 @@ def test_delete_page__broken_grandparent_falls_back_to_search(broken):
 
 
 def test_delete_page__parent_cycle_falls_back_to_search():
+    """
+    Deleting a page removes only that page.
+
+    Even when /Parent entries form a cycle.
+    """
     def set_root_parent_to_child(root: DictionaryObject, child: DictionaryObject) -> None:
         root[NameObject("/Parent")] = child.indirect_reference
 
@@ -2694,7 +2704,7 @@ def test_delete_page__page_referenced_twice(root_kids, child_kids, index, expect
     for width in (100, 200, 300, 400):
         writer.add_blank_page(width, 10)
     root = cast(DictionaryObject, writer.root_object["/Pages"].get_object())
-    refs = dict(zip("ABCD", cast(ArrayObject, root["/Kids"])))
+    refs = dict(zip("ABCD", cast(ArrayObject, root["/Kids"]), strict=True))
     kids = ArrayObject([refs[name] for name in root_kids])
     if child_kids:
         child = writer._add_object(DictionaryObject({
