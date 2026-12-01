@@ -52,6 +52,7 @@ from ._text_extraction._text_extractor import TextExtraction
 from ._utils import (
     CompressedTransformationMatrix,
     TransformationMatrixType,
+    _CachedFont,
     _human_readable_bytes,
     _TraversalState,
     deprecation,
@@ -136,6 +137,19 @@ def _get_font_resources(resources: Any) -> DictionaryObject:
         )
         return DictionaryObject()
     return fonts
+
+
+def _get_font(font_resource: DictionaryObject, space_width: float, traversal_state: _TraversalState) -> Font:
+    """Build the font of a font dictionary once per text extraction, as form XObjects can be invoked many times."""
+    key = (id(font_resource), space_width)
+    if (cached := traversal_state.fonts.get(key)) is not None:
+        return cached.font
+    font = Font.from_font_resource(font_resource)
+    # Override space width, if applicable
+    if font.character_widths.get(font.space_char, 0) == 0:
+        font.space_width = space_width
+    traversal_state.fonts[key] = _CachedFont(font_resource, font)
+    return font
 
 
 def _get_rectangle(self: Any, name: str, defaults: Iterable[str]) -> RectangleObject:
@@ -1925,10 +1939,7 @@ class PageObject(DictionaryObject):
                 try:
                     font_resource_object = cast(DictionaryObject, font_resources_dict[font_resource].get_object())
                     font_resources[font_resource] = font_resource_object
-                    fonts[font_resource] = Font.from_font_resource(font_resource_object)
-                    # Override space width, if applicable
-                    if fonts[font_resource].character_widths.get(fonts[font_resource].space_char, 0) == 0:
-                        fonts[font_resource].space_width = space_width
+                    fonts[font_resource] = _get_font(font_resource_object, space_width, traversal_state)
                 except (AttributeError, TypeError):
                     pass
 

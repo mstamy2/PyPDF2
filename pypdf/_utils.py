@@ -37,14 +37,16 @@ import re
 import sys
 import warnings
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from io import DEFAULT_BUFFER_SIZE
 from os import SEEK_CUR
 from re import Pattern
 from typing import (
     IO,
+    TYPE_CHECKING,
     Any,
+    NamedTuple,
     NoReturn,
     ParamSpec,
     TypeAlias,
@@ -56,6 +58,10 @@ if sys.version_info >= (3, 11):
     from typing import Self
 else:
     from typing_extensions import Self
+
+if TYPE_CHECKING:
+    from .generic import DictionaryObject
+    from .generic._font import Font
 
 from .errors import (
     STREAM_TRUNCATED_PREMATURELY,
@@ -785,8 +791,16 @@ class Version:
         return len(self.components) < len(other.components)
 
 
+class _CachedFont(NamedTuple):
+    font_resource: "DictionaryObject"
+    """The font dictionary, kept so that its id stays unique while the font is cached."""
+    font: "Font"
+
+
 @dataclass
 class _TraversalState:
-    """Sometimes we need mutable objects which just count something."""
+    """Sometimes we need mutable objects which just count or cache something."""
     entry_count: int = 0
     has_logged: bool = False
+    fonts: dict[tuple[int, float], _CachedFont] = field(default_factory=dict)
+    """The fonts built during text extraction by the id of their font dictionary and the space width."""
