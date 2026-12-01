@@ -206,7 +206,7 @@ class StreamFilter:
         raise NotImplementedError
 
     @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:  # noqa: ARG003
         """
         Decode data that is part of the given stream.
 
@@ -221,7 +221,7 @@ class FlateDecode(StreamFilter):
     abbreviation = FilterTypeAbbreviations.FL
 
     @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:  # noqa: ARG003
         return cls.decode(data, params)
 
     @staticmethod
@@ -564,7 +564,7 @@ class LZWDecode(StreamFilter):
     abbreviation = FilterTypeAbbreviations.LZW
 
     @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:  # noqa: ARG003
         return cls.decode(data, params)
 
     class Decoder:
@@ -941,7 +941,7 @@ class JBIG2Decode(StreamFilter):
     filter_type = FilterTypes.JBIG2_DECODE
 
     @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
+    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:  # noqa: ARG003
         return cls.decode(data, params)
 
     @staticmethod
