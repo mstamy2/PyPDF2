@@ -196,10 +196,24 @@ class StreamFilter:
         """Check whether filter_name refers to this filter."""
         return _matches_filter(filter_name, cls.filter_type, cls.abbreviation)
 
+    @staticmethod
+    def decode(
+        data: bytes,
+        decode_parms: DictionaryObject | None = None,
+        **kwargs: Any,
+    ) -> bytes:
+        """Decode data encoded with this filter."""
+        raise NotImplementedError
+
     @classmethod
     def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        """Decode data that is part of the given stream."""
-        raise NotImplementedError
+        """
+        Decode data that is part of the given stream.
+
+        Most filters do not need the decode parameters or the stream, so by
+        default only the data is passed on. Filters that need more override this.
+        """
+        return cls.decode(data)
 
 
 class FlateDecode(StreamFilter):
@@ -408,11 +422,6 @@ class ASCIIHexDecode(StreamFilter):
     filter_type = FilterTypes.ASCII_HEX_DECODE
     abbreviation = FilterTypeAbbreviations.AHx
 
-    @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        return cls.decode(data)
-
-
     @staticmethod
     def decode(
         data: str | bytes,
@@ -480,11 +489,6 @@ class RunLengthDecode(StreamFilter):
     """
     filter_type = FilterTypes.RUN_LENGTH_DECODE
     abbreviation = FilterTypeAbbreviations.RL
-
-    @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        return cls.decode(data)
-
 
     @staticmethod
     def decode(
@@ -600,11 +604,6 @@ class ASCII85Decode(StreamFilter):
     filter_type = FilterTypes.ASCII_85_DECODE
     abbreviation = FilterTypeAbbreviations.A85
 
-    @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        return cls.decode(data)
-
-
     @staticmethod
     def decode(
         data: str | bytes,
@@ -640,10 +639,6 @@ class DCTDecode(StreamFilter):
     filter_type = FilterTypes.DCT_DECODE
     abbreviation = FilterTypeAbbreviations.DCT
 
-    @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        return cls.decode(data)
-
     @staticmethod
     def decode(
         data: bytes,
@@ -669,10 +664,6 @@ class DCTDecode(StreamFilter):
 class JPXDecode(StreamFilter):
     filter_type = FilterTypes.JPX_DECODE
 
-    @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        return cls.decode(data)
-
     @staticmethod
     def decode(
         data: bytes,
@@ -696,10 +687,6 @@ class JPXDecode(StreamFilter):
 
 class BrotliDecode(StreamFilter):
     filter_type = FilterTypes.BROTLI_DECODE
-
-    @classmethod
-    def decode_stream(cls, data: bytes, params: DictionaryObject, stream: StreamObject) -> bytes:
-        return cls.decode(data)
 
     @staticmethod
     @lru_cache(maxsize=1)
