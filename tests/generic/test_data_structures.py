@@ -4,7 +4,7 @@ import sys
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 import pytest
@@ -542,30 +542,6 @@ def test_dictionary_object__read_unsized_from_stream__limit() -> None:
         DictionaryObject._read_unsized_from_stream(stream=reader.stream, pdf=reader, length=137)
 
 
-def _make_pdf__read_unsized_from_stream(stream_data: bytes) -> bytes:
-    """Build a PDF whose content stream declares a length which is far too large."""
-    offsets = {}
-    pdf = bytearray(b"%PDF-1.4\n")
-    bodies = {
-        1: b"<< /Type /Catalog /Pages 2 0 R >>",
-        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R /Resources << >> >>",
-        4: b"<< /Length 500 >>\nstream\n" + stream_data + b"endstream",
-        5: b"<< /Dummy 1 >>",
-    }
-    for number, body in bodies.items():
-        offsets[number] = len(pdf)
-        pdf.extend(f"{number} 0 obj\n".encode())
-        pdf.extend(body)
-        pdf.extend(b"\nendobj\n")
-    xref_offset = len(pdf)
-    pdf.extend(b"xref\n0 6\n0000000000 65535 f \n")
-    for number in bodies:
-        pdf.extend(f"{offsets[number]:010d} 00000 n \n".encode())
-    pdf.extend(f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n".encode())
-    return bytes(pdf)
-
-
 @pytest.mark.parametrize(
     ("stream_data", "expected"),
     [
@@ -579,11 +555,15 @@ def _make_pdf__read_unsized_from_stream(stream_data: bytes) -> bytes:
 def test_dictionary_object__read_unsized_from_stream__end_of_line(
         stream_data: bytes, expected: bytes
 ) -> None:
-    reader = PdfReader(BytesIO(_make_pdf__read_unsized_from_stream(stream_data)))
+    # The declared length is far too long, thus the data has to be recovered.
+    body = b"stream\n" + stream_data + b"endstream\nendobj\n"
+    stream = BytesIO(body + b"5 0 obj\n<< /Dummy 1 >>\nendobj\n")
+    pdf = mock.Mock(strict=False, xref={0: {5: len(body)}})
+    data: dict[Any, Any] = {NameObject("/Length"): NumberObject(500)}
 
-    stream = reader.get_object(4)
-    assert stream is not None
-    assert cast(StreamObject, stream.get_object()).get_data() == expected
+    DictionaryObject._read_stream_data(stream=stream, pdf=pdf, data=data)
+
+    assert data["__streamdata__"] == expected
 
 
 def test_content_stream__parse_content_stream__limits() -> None:
