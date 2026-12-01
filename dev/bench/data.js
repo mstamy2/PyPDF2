@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796142488533,
+  "lastUpdate": 1796142568253,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -182299,6 +182299,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.033586022797451084",
             "extra": "mean: 594.0827588000047 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "71480025+Harshil26202@users.noreply.github.com",
+            "name": "Harshil Kaneria",
+            "username": "Harshil26202"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "865bfd1228641fd83dd70048be887071a466f7bb",
+          "message": "BUG: Scale the glyph widths of Type3 fonts by their font matrix (#4495)\n\n* BUG: Scale the glyph widths of Type3 fonts by their font matrix\n\nThe /Widths of a Type3 font are in its glyph space, which /FontMatrix maps\nto text space (ISO 32000-2, 9.6.4). They were read as thousandths of a\ntext space unit like the widths of the other simple fonts, and truncated\nto integers. With /FontMatrix [1 0 0 1 0 0] every glyph was close to\nzero wide, so extract_text added spaces inside words (\"U sers\",\n\"re q uirements\") and layout mode padded the lines with spaces.\n\nScale the widths and /MissingWidth of a Type3 font by FontMatrix[0] * 1000\nand keep them as floats. The usual [0.001 0 0 0.001 0 0] gives 1.\n\n* TST: Cover an invalid /FontMatrix of a Type3 font\n\n* MAINT: Read the font matrix once and require its six numbers\n\n* Rename the Type3 width scale method and drop a duplicate test case\n\nAs requested in review: the method name starts with an action now, and\nthe second case from iss2165.pdf tested the same fonts as the first.",
+          "timestamp": "2026-12-01T17:26:11+01:00",
+          "tree_id": "bf90c879f563cd3edd444d02ed7758e4ffefe6c0",
+          "url": "https://github.com/py-pdf/pypdf/commit/865bfd1228641fd83dd70048be887071a466f7bb"
+        },
+        "date": 1796142558557,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 22.65506528168048,
+            "unit": "iter/sec",
+            "range": "stddev: 0.017862517978914805",
+            "extra": "mean: 44.14023917241271 msec\nrounds: 29"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 42.228978586896304,
+            "unit": "iter/sec",
+            "range": "stddev: 0.011669058466986687",
+            "extra": "mean: 23.68042120512716 msec\nrounds: 39"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.7933033160612,
+            "unit": "iter/sec",
+            "range": "stddev: 0.029974686232618696",
+            "extra": "mean: 557.6301516000058 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 54.74057171486601,
+            "unit": "iter/sec",
+            "range": "stddev: 0.018598371829110255",
+            "extra": "mean: 18.2679860416662 msec\nrounds: 96"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.5215329559949076,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02682066454025977",
+            "extra": "mean: 1.9174243708000005 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.8728927566208529,
+            "unit": "iter/sec",
+            "range": "stddev: 0.09587117860949973",
+            "extra": "mean: 533.933401400003 msec\nrounds: 5"
           }
         ]
       }
