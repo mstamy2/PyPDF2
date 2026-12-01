@@ -315,7 +315,7 @@ def test_compress_content_streams(pdf_path, password):
 
     # test from reader should fail as adding_object out of
     # PdfWriter not possible
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Page must be part of a PdfWriter$"):
         reader.pages[0].compress_content_streams()
 
 
@@ -492,7 +492,7 @@ def test_page_properties():
 def test_page_rotation():
     writer = PdfWriter(clone_from=RESOURCE_ROOT / "crazyones.pdf")
     page = writer.pages[0]
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(ValueError, match=r"^Rotation angle must be a multiple of 90$") as exc:
         page.rotate(91)
     assert exc.value.args[0] == "Rotation angle must be a multiple of 90"
 
@@ -522,7 +522,7 @@ def test_page_indirect_rotation():
 
 def test_page_scale():
     op = Transformation()
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(ValueError, match=r"^Either sx or sy must be specified$") as exc:
         op.scale()
     assert exc.value.args[0] == "Either sx or sy must be specified"
 
@@ -980,7 +980,7 @@ def test_annotation_setter(pdf_file_path):
     page = reader.pages[0]
     writer = PdfWriter()
     writer.add_page(page)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Invalid page object$"):
         writer.add_page(DictionaryObject())
 
     # Act
@@ -1282,7 +1282,7 @@ def test_merge_page__annotation__rectangle_encloses_quad_points() -> None:
     assert annotation["/QuadPoints"] == [0, 30, 10, 40, 10, 20, 20, 30]
     left, bottom, right, top = annotation["/Rect"]
     quads = annotation["/QuadPoints"]
-    assert all(left <= x <= right and bottom <= y <= top for x, y in zip(quads[::2], quads[1::2]))
+    assert all(left <= x <= right and bottom <= y <= top for x, y in zip(quads[::2], quads[1::2], strict=True))
 
 
 def test_merge_page__annotation__rectangle_repeated_merge() -> None:
@@ -1397,7 +1397,7 @@ def test_merge_resources(apage1, apage2, expected_result, expected_renames):
 
         # Assert
         assert result == expected_result
-    assert renames == expected_renames
+        assert renames == expected_renames
 
 
 def test_merge_page_resources_smoke_test():
@@ -1821,7 +1821,7 @@ def test_recursive_get_page_from_node():
         writer.add_page(writer.pages[0])
     writer = PdfWriter(RESOURCE_ROOT / "crazyones.pdf", incremental=True)
     writer.insert_page(writer.pages[0], -1)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Invalid index value$"):
         writer.insert_page(writer.pages[0], -10)
 
 
@@ -2074,7 +2074,7 @@ def test_get_rectangle__value_is_not_an_array(value, expected):
     stream.seek(0)
 
     with pytest.raises(
-        ValueError, match=f"Expected an array of four values for /MediaBox, {expected}"
+        TypeError, match=f"Expected an array of four values for /MediaBox, {expected}"
     ):
         _ = PdfReader(stream).pages[0].mediabox
 
@@ -2378,6 +2378,99 @@ def test_scale__viewport_bounding_box(as_array: bool) -> None:
 
     scaled_viewport = page["/VP"][0] if as_array else page["/VP"]
     assert scaled_viewport["/BBox"] == RectangleObject((0, 0, 20, 60))
+
+
+def create_viewport(*box: float) -> DictionaryObject:
+    return DictionaryObject({NameObject("/BBox"): RectangleObject(box)})
+
+
+@pytest.mark.parametrize(
+    ("viewports", "expected", "warns"),
+    [
+        pytest.param(lambda _writer: ArrayObject(), [], False, id="empty-array"),
+        pytest.param(
+            lambda writer: ArrayObject([writer._add_object(create_viewport(0, 0, 10, 20))]),
+            [(0, 0, 20, 60)],
+            False,
+            id="indirect-viewport",
+        ),
+        pytest.param(
+            lambda writer: writer._add_object(ArrayObject([create_viewport(0, 0, 10, 20)])),
+            [(0, 0, 20, 60)],
+            False,
+            id="indirect-array",
+        ),
+        pytest.param(
+            lambda writer: ArrayObject(
+                [DictionaryObject({NameObject("/BBox"): writer._add_object(RectangleObject((0, 0, 10, 20)))})]
+            ),
+            [(0, 0, 20, 60)],
+            False,
+            id="indirect-bbox",
+        ),
+        pytest.param(
+            lambda _writer: ArrayObject([create_viewport(0, 0, 10, 20), create_viewport(5, 5, 15, 25)]),
+            [(0, 0, 20, 60), (10, 15, 30, 75)],
+            False,
+            id="two-viewports",
+        ),
+        pytest.param(
+            lambda _writer: ArrayObject([DictionaryObject(), create_viewport(0, 0, 10, 20)]),
+            [(0, 0, 20, 60)],
+            True,
+            id="viewport-without-bbox",
+        ),
+        pytest.param(
+            lambda _writer: ArrayObject(
+                [DictionaryObject({NameObject("/BBox"): ArrayObject([NumberObject(1), NumberObject(2)])})]
+            ),
+            [(1, 2)],
+            True,
+            id="bbox-with-two-values",
+        ),
+        pytest.param(
+            lambda _writer: ArrayObject([NullObject(), create_viewport(0, 0, 10, 20)]),
+            [(0, 0, 20, 60)],
+            True,
+            id="null-viewport",
+        ),
+    ],
+)
+def test_scale__viewports(caplog, viewports, expected, warns) -> None:
+    """
+    scale() scales the /BBox of every viewport and leaves other viewports alone.
+
+    Bluebeam Revu writes an empty /VP array on every page; the viewports of
+    other writers are indirect objects, and a page can have several of them.
+    """
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    page[NameObject("/VP")] = viewports(writer)
+
+    page.scale(2, 3)
+
+    boxes = [
+        tuple(entry.get_object()["/BBox"])
+        for entry in page["/VP"]
+        if isinstance(entry.get_object(), DictionaryObject) and "/BBox" in entry.get_object()
+    ]
+    assert boxes == expected
+    assert ("Not scaling the viewport without a valid /BBox" in caplog.text) is warns
+
+
+@pytest.mark.enable_socket
+def test_scale__page_with_empty_viewport_array() -> None:
+    """A plan set page with /VP [] (see #2958) can be scaled."""
+    url = "https://github.com/user-attachments/files/17822279/C0.00.-.COVER.SHEET.pdf"
+    name = "iss2958.pdf"
+    page = PdfWriter(clone_from=BytesIO(get_data_from_url(url=url, name=name))).pages[0]
+    assert page["/VP"] == []
+    width = page.mediabox.width
+
+    page.scale_by(0.5)
+
+    assert page.mediabox.width == width / 2
+    assert page["/VP"] == []
 
 
 def test_extract_text__visitor_receives_text_without_end_operator() -> None:
