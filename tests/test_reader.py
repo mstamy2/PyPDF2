@@ -3890,16 +3890,22 @@ def test_read_xref__invalid_subsection_header(caplog: pytest.LogCaptureFixture) 
     # The xref subsection header "0 N" with its first number replaced by a name.
     broken = buffer.getvalue().replace(b"xref\n0 ", b"xref\n/0 ", 1)
 
-    with pytest.raises(PdfReadError, match=r"^Invalid xref subsection header"):
+    with pytest.raises(
+        PdfReadError,
+        match=r"^Invalid xref subsection header: expected an object number, got '/0'$",
+    ):
         PdfReader(BytesIO(broken), strict=True)
 
     reader = PdfReader(BytesIO(broken), strict=False)
     assert len(reader.pages) == 1
-    assert any(
-        "Invalid xref subsection header" in message for message in caplog.messages
+    assert (
+        "Invalid xref subsection header: expected an object number, got /0. "
+        "Rebuilding xref table."
+        in caplog.messages
     )
 
 
+@pytest.mark.samples
 def test_read_xref__prev_pointing_to_nowhere() -> None:
     """
     A /Prev offset that points to no cross-reference table raises a PdfReadError in strict mode.

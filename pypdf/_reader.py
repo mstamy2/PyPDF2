@@ -1126,8 +1126,10 @@ class PdfReader(PdfDocCommon):
                         f"Invalid xref subsection header: expected an object number, got {num!r}"
                     )
                 logger_warning(
-                    "Invalid xref subsection header: expected an object number, "
-                    "got %(num)s. Rebuilding xref table.",
+                    (
+                        "Invalid xref subsection header: expected an object number, "
+                        "got %(num)s. Rebuilding xref table."
+                    ),
                     source=__name__,
                     num=num,
                 )
