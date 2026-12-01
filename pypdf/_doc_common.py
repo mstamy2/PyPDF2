@@ -33,6 +33,7 @@ import struct
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
+from functools import partial
 from typing import (
     Any,
     NamedTuple,
@@ -510,7 +511,7 @@ class PdfDocCommon(ABC):
         configuration = get_configuration()
         entry_count = 0
         for node, depth in _iter_name_tree(
-            tree, on_revisit=lambda: logger_warning("Detected cycle in destination tree.", source=__name__)
+            tree, on_revisit=partial(logger_warning, "Detected cycle in destination tree.", source=__name__)
         ):
             if is_null_or_none(node):
                 continue
@@ -593,14 +594,14 @@ class PdfDocCommon(ABC):
         self, tree: DictionaryObject, named_destinations: dict[str, Destination]
     ) -> None:
         """Add the destinations of a dictionary that maps names to destinations directly."""
-        for k__, v__ in tree.items():
-            val = v__.get_object()
-            if isinstance(val, DictionaryObject):
-                if "/D" in val:
-                    val = val["/D"].get_object()
+        for key, value in tree.items():
+            value = value.get_object()
+            if isinstance(value, DictionaryObject):
+                if "/D" in value:
+                    value = value["/D"].get_object()
                 else:
                     continue
-            named_destinations[k__] = self._build_destination(k__, val)
+            named_destinations[key] = self._build_destination(key, value)
 
     # A select group of relevant field attributes. For the complete list,
     # see §12.3.2 of the PDF 1.7 or PDF 2.0 specification.
