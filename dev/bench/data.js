@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796142568253,
+  "lastUpdate": 1796149202439,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -133655,6 +133655,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0044756565107273",
             "extra": "mean: 533.607079799998 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1296f50a3b12658f00f426850b2cda735c7d0de6",
+          "message": "MAINT: Walk named destination trees with _iter_name_tree (#4534)\n\n* MAINT: Walk named destination trees with _iter_name_tree\n\nReading named destinations had its own recursive walk of the name tree\n(ISO 32000-2:2020, 7.9.6), next to _iter_name_tree(), which attachments\nand the flattening of /Kids trees use since #4445.\n\n_get_named_destinations() is now a loop over _iter_name_tree() and keeps\nits checks: the depth and entry limits (named_destinations_maximum_depth\nand _entries), the cycle warning, and the warnings for /Kids and /Names\nentries that are not arrays. Reading a leaf and the PDF 1.1 /Dests\ndictionary moved into two helpers, finding the tree into a third.\n_iter_name_tree() now yields the depth of each node, reports revisited\nnodes to an optional callback, and walks the tree depth-first with one\niterator per level instead of popping the front of a list, so the nodes\nstill to visit take memory proportional to the depth of the tree.\n\nBehavior:\n\n  * Same: the named destinations of 490 local PDFs (95 of them have\n    named destinations, 41,956 entries), with their order and warnings.\n  * Changed:\n    - A /Kids entry that is not a dictionary is skipped with the warning\n      \"Destination tree kid is not a dictionary\" instead of raising\n      TypeError (a number) or AttributeError (a string).\n    - The internal _get_named_destinations() no longer takes a tree\n      keyword; it always reads the tree of the document catalog.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* Thanks for the review, Stefan\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-01T19:18:17+01:00",
+          "tree_id": "2bce725a9aa603444e8fa747849a0ce80122b247",
+          "url": "https://github.com/py-pdf/pypdf/commit/1296f50a3b12658f00f426850b2cda735c7d0de6"
+        },
+        "date": 1796149190590,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 4.932802980192904,
+            "unit": "iter/sec",
+            "range": "stddev: 0.008605346541445374",
+            "extra": "mean: 202.7244963999948 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 39.72394671756767,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007195251194179493",
+            "extra": "mean: 25.173732285713594 msec\nrounds: 42"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.6146403322388758,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007442394840905607",
+            "extra": "mean: 1.6269677525999982 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 33.70363677170216,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0008785410432230609",
+            "extra": "mean: 29.670388592592715 msec\nrounds: 27"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.2381863002452477,
+            "unit": "iter/sec",
+            "range": "stddev: 0.018291318295968213",
+            "extra": "mean: 4.198394277799997 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.163150496035789,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004418911177536207",
+            "extra": "mean: 462.2886857999987 msec\nrounds: 5"
           }
         ]
       }
