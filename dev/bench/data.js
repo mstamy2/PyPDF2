@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796060699021,
+  "lastUpdate": 1796133971047,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -133457,6 +133457,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0025631557997529836",
             "extra": "mean: 459.71894979999774 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "123e187ce370c1ee3330bf546bfa47af02076ded",
+          "message": "TST: Build stream parameters of tests inside each test (#4569)\n\nProblem:\ntest_skip_over_whitespace, test_skip_over_comment and the four\ntest_writer_operation*_usage tests took io.BytesIO objects as parametrize\nvalues. pytest builds these values once, when it imports the module, so\nevery run of a test case in one process gets the same stream, with the\nread position and the content the previous run left behind. Running the\nsuite twice in one process fails 8 cases:\n\n* test_skip_over_whitespace (5 cases) and test_skip_over_comment (2 cases):\n  the first run reads the stream to its end, so the second run sees no\n  data.\n* test_writer_operation_by_new_usage[convert2-False]: the first run writes\n  a PDF into the stream. The second PdfWriter opens that PDF as its\n  document, so add_blank_page() finds a page size and does not raise\n  PageSizeNotDefinedError.\n\nThe outcome of these tests depends on what ran before them in the same\nprocess, for example when pytest-rerunfailures runs a failed test again.\n\nSolution:\n* The tests take bytes, or the BytesIO class, and build a new stream in\n  each run, so every run starts like the first one. The code under test\n  gets the same input as before.\n* _get_write_target() ignored `convert` and returned the file name as str,\n  so the Path cases tested str a second time. It now calls `convert`, so\n  they pass a Path.\n* Each case has an id, e.g. [form-feed] instead of [stream6-True].\n\nSide note: this also makes pypdf's tests usable for mutation testing with\nmutmut. Its default fork runner runs the unmutated tests in its own\nprocess and forks a worker per mutant from it, so\ntest_writer_operation_by_new_usage failed for every mutant whose tests\ninclude it, and 6,965 of 29,852 mutants were reported as killed although\nno test noticed them.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-01T15:04:12+01:00",
+          "tree_id": "3f3fbdb07d0a4b37e4094b1c5b6cace9ef47d24f",
+          "url": "https://github.com/py-pdf/pypdf/commit/123e187ce370c1ee3330bf546bfa47af02076ded"
+        },
+        "date": 1796133954891,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 3.7480380042388286,
+            "unit": "iter/sec",
+            "range": "stddev: 0.008501417251230312",
+            "extra": "mean: 266.80625939999913 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 28.86239985619893,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009051781993758614",
+            "extra": "mean: 34.64715356249992 msec\nrounds: 32"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.46793787861829983,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02199141805491413",
+            "extra": "mean: 2.1370358026000007 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 26.919243829824914,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0012700079719979865",
+            "extra": "mean: 37.148146000002406 msec\nrounds: 22"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.18423927185836955,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02020110500272604",
+            "extra": "mean: 5.427724447200004 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.8148472594038925,
+            "unit": "iter/sec",
+            "range": "stddev: 0.008879215556150503",
+            "extra": "mean: 551.0105573999994 msec\nrounds: 5"
           }
         ]
       }
