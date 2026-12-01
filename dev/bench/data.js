@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796153190635,
+  "lastUpdate": 1796153285166,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -182563,6 +182563,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.058856825135419705",
             "extra": "mean: 643.6140654000042 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "patrick@immometrica.com",
+            "name": "Patrick Hintermayer",
+            "username": "patrick-immometrica"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cfad2836fb4ea7a916b40985cf09bdc15cb84548",
+          "message": "PI: Avoid the linear /Kids search when deleting a page (#4449)\n\n* PI: Avoid the linear /Kids search when deleting a page\n\nPdfWriter keeps a flat page tree, so the page to delete is usually at\nits own index in /Kids. Check that slot first and only fall back to\nlist.index() otherwise. Deleting every other page of a 32,000-page\ndocument went from 15 s to 0.1 s.\n\n* BUG: Delete the right reference when a page appears twice in /Kids\n\nCompute the page's slot in its parent's /Kids from the page counts of the\nnodes before it instead of searching for the first matching reference.\nThis stays constant time for flat page trees and falls back to the search\nfor inconsistent /Count values or /Parent cycles.\n\n* BUG: Fall back to the search for unusual nodes before the page's parent\n\nResolve indirect /Kids and /Count values, which ISO 32000-2 allows, and\nfall back to searching /Kids when a sibling is missing, its /Count is not\nan integer, or a /Parent is broken or does not list the node.\n\n* MAINT: Simplify finding the page's slot in /Kids\n\nInstead of summing the /Count of the nodes before the parent, take the\npage's own index in a flat tree and, when the parent lists the page more\nthan once, count the earlier references among the document's pages.\nHelper names now start with a verb.\n\n* TST: Start the delete_page test callbacks with a verb\n\n* TST: Describe the delete_page tests and pass strict to zip()\n\n* MAINT: Type the page reference of _get_kid_position as not None\n\n* TST: Close a retried HTTPError and look for the field name in test_encrypt\n\nAn HTTPError left open was garbage-collected during a later test, which\nthen failed on the ResourceWarning. A bare b\"foo\" turned up in about one\nin 1800 encrypted files.",
+          "timestamp": "2026-12-01T20:23:49+01:00",
+          "tree_id": "12b02f051bc3fcb0b40f274a6c8e588a6ca0d57f",
+          "url": "https://github.com/py-pdf/pypdf/commit/cfad2836fb4ea7a916b40985cf09bdc15cb84548"
+        },
+        "date": 1796153271429,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 19.18928871488365,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0165991006322475",
+            "extra": "mean: 52.11240577272556 msec\nrounds: 22"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 38.727514017608435,
+            "unit": "iter/sec",
+            "range": "stddev: 0.010211816168445095",
+            "extra": "mean: 25.821435363636425 msec\nrounds: 33"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.5402842862413426,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02724750602494121",
+            "extra": "mean: 649.2308003999938 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 43.16900195206035,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01678733495414963",
+            "extra": "mean: 23.164769968750054 msec\nrounds: 64"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.4087782727848113,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03264524492234584",
+            "extra": "mean: 2.4463139716 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.5572096362272307,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02610019812063826",
+            "extra": "mean: 642.1742948000087 msec\nrounds: 5"
           }
         ]
       }
