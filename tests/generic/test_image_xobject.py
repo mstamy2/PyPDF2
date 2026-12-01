@@ -302,7 +302,7 @@ def test_handle_flate__autodesk_indexed() -> None:
             PdfReadError,
             match=r"^Expected color space with 4 values, got 3: \['/Indexed', '/DeviceRGB', '\\x00\\x80\\x00\\x80\\x80耀"  # noqa: E501
     ):
-        _ = list(page.images.items())
+        _ = page.images.items()
 
 
 @pytest.mark.enable_socket
