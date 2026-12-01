@@ -1091,7 +1091,8 @@ def test_encrypt(use_128bit, user_password, owner_password, pdf_file_path):
     # Test that the data is not there in clear text
     with open(pdf_file_path, "rb") as input_stream:
         data = input_stream.read()
-    assert b"foo" not in data
+    # The field name as written unencrypted; a bare b"foo" turns up in about 1 in 1800 encrypted files.
+    assert b"(foo)" not in data
 
     # Test the user password (str):
     reader = PdfReader(pdf_file_path, password="userpwd")
