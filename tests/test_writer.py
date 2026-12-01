@@ -56,11 +56,10 @@ GHOSTSCRIPT_BINARY = shutil.which("gs")
 
 
 def _get_write_target(convert) -> Any:
-    target = convert
-    if callable(convert):
-        with NamedTemporaryFile(suffix=".pdf", delete=False) as temporary:
-            target = temporary.name
-    return target
+    if convert is BytesIO:
+        return BytesIO()
+    with NamedTemporaryFile(suffix=".pdf", delete=False) as temporary:
+        return convert(temporary.name)
 
 
 def test_writer_exception_non_binary(tmp_path, caplog):
@@ -595,9 +594,9 @@ def test_insert_page__after_deleting_only_page_of_node():
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_traditional_usage(convert, needs_cleanup):
@@ -620,9 +619,9 @@ def test_writer_operations_by_traditional_usage(convert, needs_cleanup):
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_semi_traditional_usage(convert, needs_cleanup):
@@ -646,9 +645,9 @@ def test_writer_operations_by_semi_traditional_usage(convert, needs_cleanup):
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_semi_new_traditional_usage(convert, needs_cleanup):
@@ -667,9 +666,9 @@ def test_writer_operations_by_semi_new_traditional_usage(convert, needs_cleanup)
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operation_by_new_usage(convert, needs_cleanup):
@@ -5202,6 +5201,58 @@ def test_update_page_form_field_values__warns_for_unannotated_page(caplog):
 
     # Assert
     assert "No fields to update on this page" in caplog.text
+
+
+def test_update_page_form_field_values__checkbox_without_appearance(caplog):
+    """Regression test for issue #4528.
+
+    A checkbox widget without an /AP dictionary keeps its value: the value
+    is set (with a warning) and survives a write/read round-trip.
+    """
+    writer = PdfWriter(clone_from=RESOURCE_ROOT / "FormTestFromOo.pdf")
+    checkbox = None
+    for annot in writer.pages[0]["/Annots"]:
+        obj = annot.get_object()
+        if obj.get("/T") == "CheckBox1":
+            checkbox = obj
+            break
+    assert checkbox is not None
+    assert "/AP" in checkbox
+    del checkbox["/AP"]
+
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+
+    writer = PdfWriter(clone_from=stream)
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"CheckBox1": "/Yes"},
+        auto_regenerate=False,
+    )
+    assert "No /AP dictionary in annotation" in caplog.text
+
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+    flds = PdfReader(stream).get_fields()
+    assert flds["CheckBox1"]["/V"] == "/Yes"
+    assert "/AS" not in flds["CheckBox1"].indirect_reference.get_object()
+
+    # Flatten-only mode and the default auto_regenerate=True: no crash, the
+    # value is preserved and no stale appearance stream is stamped.
+    stream.seek(0)
+    writer = PdfWriter(clone_from=stream)
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"CheckBox1": None},
+        flatten=True,
+    )
+    writer.update_page_form_field_values(writer.pages[0], {"CheckBox1": "/Yes"})
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+    assert PdfReader(stream).get_fields()["CheckBox1"]["/V"] == "/Yes"
 
 
 def test_update_page_form_field_values__skips_unannotated_page_in_list(caplog):
