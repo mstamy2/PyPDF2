@@ -850,6 +850,27 @@ def test_set_page_label__kids_tree(nested: bool) -> None:
     assert "/Kids" not in page_labels
 
 
+def test_set_page_label__cyclic_kids_tree() -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    kids = ArrayObject()
+    labels = DictionaryObject({NameObject("/Kids"): kids})
+    labels_ref = writer._add_object(labels)
+    kids.append(labels_ref)
+    writer.root_object[NameObject("/PageLabels")] = labels_ref
+
+    writer.set_page_label(0, 0, PageLabelStyle.DECIMAL)
+
+    stream = BytesIO()
+    writer.write(stream)
+    result = PdfReader(stream)
+    assert result.page_labels == ["1"]
+    page_labels = result.root_object["/PageLabels"]
+    assert isinstance(page_labels, DictionaryObject)
+    assert "/Nums" in page_labels
+    assert "/Kids" not in page_labels
+
+
 _DECIMAL_KID = _build_kid(first=0, last=30, nums=[0, _build_label(style="/D")])
 _SHARED_KIDS = ArrayObject([_build_kid(first=0, last=30, nums=[0, _build_label(style="/r")])])
 

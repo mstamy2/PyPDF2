@@ -590,11 +590,19 @@ def index2labels(pdf: PdfCommonDocProtocol, page_count: int) -> list[str]:
 
 
 def _collect_page_label_nums(node: DictionaryObject, nums: ArrayObject) -> None:
-    if not is_null_or_none(node.get("/Kids")):
-        for kid in cast(ArrayObject, node["/Kids"]):
-            _collect_page_label_nums(cast(DictionaryObject, kid.get_object()), nums)
-    else:
-        nums.extend(cast(ArrayObject, node["/Nums"]))
+    visited: set[int] = set()
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if id(current) in visited:
+            continue
+        visited.add(id(current))
+        if not is_null_or_none(current.get("/Kids")):
+            stack.extend(
+                cast(DictionaryObject, kid.get_object()) for kid in reversed(cast(ArrayObject, current["/Kids"]))
+            )
+        else:
+            nums.extend(cast(ArrayObject, current["/Nums"]))
 
 
 def nums_insert(
