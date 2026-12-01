@@ -5203,6 +5203,58 @@ def test_update_page_form_field_values__warns_for_unannotated_page(caplog):
     assert "No fields to update on this page" in caplog.text
 
 
+def test_update_page_form_field_values__checkbox_without_appearance(caplog):
+    """Regression test for issue #4528.
+
+    A checkbox widget without an /AP dictionary keeps its value: the value
+    is set (with a warning) and survives a write/read round-trip.
+    """
+    writer = PdfWriter(clone_from=RESOURCE_ROOT / "FormTestFromOo.pdf")
+    checkbox = None
+    for annot in writer.pages[0]["/Annots"]:
+        obj = annot.get_object()
+        if obj.get("/T") == "CheckBox1":
+            checkbox = obj
+            break
+    assert checkbox is not None
+    assert "/AP" in checkbox
+    del checkbox["/AP"]
+
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+
+    writer = PdfWriter(clone_from=stream)
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"CheckBox1": "/Yes"},
+        auto_regenerate=False,
+    )
+    assert "No /AP dictionary in annotation" in caplog.text
+
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+    flds = PdfReader(stream).get_fields()
+    assert flds["CheckBox1"]["/V"] == "/Yes"
+    assert "/AS" not in flds["CheckBox1"].indirect_reference.get_object()
+
+    # Flatten-only mode and the default auto_regenerate=True: no crash, the
+    # value is preserved and no stale appearance stream is stamped.
+    stream.seek(0)
+    writer = PdfWriter(clone_from=stream)
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"CheckBox1": None},
+        flatten=True,
+    )
+    writer.update_page_form_field_values(writer.pages[0], {"CheckBox1": "/Yes"})
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+    assert PdfReader(stream).get_fields()["CheckBox1"]["/V"] == "/Yes"
+
+
 def test_update_page_form_field_values__skips_unannotated_page_in_list(caplog):
     writer = PdfWriter(clone_from=RESOURCE_ROOT / "FormTestFromOo.pdf")
     page = writer.add_blank_page(width=100, height=100)
