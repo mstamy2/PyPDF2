@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796227706642,
+  "lastUpdate": 1796228294827,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -133919,6 +133919,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0019790325512399043",
             "extra": "mean: 444.42882280001186 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e522140c626fb3004565d6048029d68a028f4dbb",
+          "message": "PI: Add a transformation to a page without parsing its content (#4571)\n\nRotating, scaling or otherwise transforming a page with\nadd_transformation(), scale(), rotate() or merge_transformed_page() puts\none cm operation in front of the page's content. To do that, pypdf\nparsed the whole content stream and wrote it out again. The cost of a\ncall stays O(n), where n is the number of operations in the content\nstream, but the parsing and writing in Python become one byte\nconcatenation: 136× to 942× faster for one call.\n\n## Problem\n\n_add_transformation_matrix() built a new ContentStream from the\ncontent. That parsed every operation into Python objects, inserted the\ncm operation at position 0, and wrote all operations out again when the\ndata was read, although only one operation was new.\nmerge_transformed_page() passed the content of the page being merged\nthrough it, and that content was written and parsed again up to three\ntimes per merge.\n\n## Solution\n\nA ContentStream that is passed in is changed in place instead of being\ncopied. If its content has not been parsed, the bytes of the cm\noperation are put in front of its data, as isolate_graphics_state()\ndoes with q and Q. If it has been parsed already, the operation is\ninserted into its list of operations.\n\n## Benchmark\n\nCPU time in ms, best of 3, main 865bfd12 against this commit.\n\"Operations\" is the number of operations in the content that gets the\nmatrix: a generated page of \"0 0 1 1 re f\" lines; page 1 of\nresources/libreoffice-writer-password.pdf with the operations of\ntests/bench.py (transformations, merging the page with itself,\ncompression and text extraction); and page 1 of resources/crazyones.pdf,\nmerged into a blank page 20 times.\n\n| Scenario                          | Operations | main (ms) | PR (ms) | Speedup |\n|-----------------------------------|-----------:|----------:|--------:|--------:|\n| add_transformation()              |      1,000 |     4.342 |   0.032 |    136× |\n| add_transformation()              |     10,000 |    42.979 |   0.079 |    544× |\n| add_transformation()              |    100,000 |   563.982 |   0.599 |    942× |\n| page operations of tests/bench.py |         83 |     543.9 |   190.2 |    2.9× |\n| merge_transformed_page() ×20      |         46 |     202.4 |   134.5 |    1.5× |\n\nThe last two scenarios gain less because merge_page(), compression and\ntext extraction still parse the content.\n\nCreated via:\n\n    import time\n    from pypdf import PdfReader, PdfWriter, Transformation\n    from pypdf.generic import DecodedStreamObject, NameObject\n\n    def best_of_3(setup, run):\n        best = float(\"inf\")\n        for _ in range(3):\n            state = setup()\n            start = time.process_time()\n            run(state)\n            best = min(best, time.process_time() - start)\n        return best * 1000\n\n    def make_page(n):\n        writer = PdfWriter()\n        page = writer.add_blank_page(100, 100)\n        content = DecodedStreamObject()\n        content.set_data(b\"0 0 1 1 re f\\n\" * (n // 2))\n        page[NameObject(\"/Contents\")] = writer._add_object(content)\n        return page\n\n    for n in (1_000, 10_000, 100_000):\n        ms = best_of_3(lambda: make_page(n), lambda page: page.add_transformation((2, 0, 0, 2, 0, 0)))\n        print(f\"add_transformation(), {n:,} operations: {ms:.3f} ms\")\n\n    def merge_20(_):\n        stamp = PdfReader(\"resources/crazyones.pdf\").pages[0]\n        page = PdfWriter().add_blank_page(612, 792)\n        for i in range(20):\n            page.merge_transformed_page(stamp, Transformation().translate(tx=i, ty=i))\n\n    print(f\"merge_transformed_page() x20: {best_of_3(lambda: None, merge_20):.1f} ms\")\n\nThe page operations are page_ops() of tests/bench.py, timed the same way.\n\n## Behavior\n\nWhat stays the same:\n\n- The operations of the resulting content. main and this commit give\n  the same operations for a stamp merged twice with different\n  transformations, for three transformations and a scale of one page,\n  for a /Contents array of two streams, and for a page merged with\n  itself after a transformation.\n- The page passed to merge_transformed_page() keeps its content.\n- Pages that share one /Contents stream: transforming one also\n  transforms the other, as on main.\n- add_transformation() on a page of a PdfReader still raises\n  DeprecationError and leaves the reader's stream unchanged.\n- The pages look the same (mutool, 60 dpi: libreoffice-writer-password,\n  crazyones and pdflatex-outline with the operations above and a\n  stamp).\n\nWhat changed:\n\n- The written content is the original bytes with the matrix in front,\n  instead of the content parsed and written again. It is smaller:\n  47,392 instead of 49,666 bytes after the operations of tests/bench.py.\n- test_inline_image_containing_ei_in_body pinned the written form of\n  the end of an inline image, EI and a line feed before Q. The original\n  has a space there, which is now kept.\n\nCo-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T17:16:25+01:00",
+          "tree_id": "28f5f72348064caaf15e89a9f360f880bf86e7fe",
+          "url": "https://github.com/py-pdf/pypdf/commit/e522140c626fb3004565d6048029d68a028f4dbb"
+        },
+        "date": 1796228281201,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 10.616653832879587,
+            "unit": "iter/sec",
+            "range": "stddev: 0.006314731593901223",
+            "extra": "mean: 94.19163662499929 msec\nrounds: 8"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 27.950897041742017,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007397597716093384",
+            "extra": "mean: 35.777027066666044 msec\nrounds: 30"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.5146434770330578,
+            "unit": "iter/sec",
+            "range": "stddev: 0.020553971807316565",
+            "extra": "mean: 1.943092732399998 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 27.79344925512134,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0013603181947221537",
+            "extra": "mean: 35.979701217391565 msec\nrounds: 23"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.18848483705035318,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01224503624878195",
+            "extra": "mean: 5.305466559799996 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.4009217630356825,
+            "unit": "iter/sec",
+            "range": "stddev: 0.012311533684394457",
+            "extra": "mean: 416.5066998000043 msec\nrounds: 5"
           }
         ]
       }
