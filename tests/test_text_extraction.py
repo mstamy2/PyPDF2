@@ -1403,6 +1403,8 @@ def test_extract_text__form_xobject__fonts_built_once_per_extraction() -> None:
         assert from_font_resource.call_count == 3
         assert page.extract_text() == "Hello\nHello\nHello\nHello"
         assert from_font_resource.call_count == 6
+    assert page._text_extraction_fonts is None
+
 
 def _page_with_helvetica(content_stream: bytes) -> BytesIO:
     """Build a single page using /F1 (Helvetica) and the given content stream."""

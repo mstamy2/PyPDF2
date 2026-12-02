@@ -46,13 +46,14 @@ from typing import (
 from ._configuration import get_configuration
 from ._protocols import PdfCommonDocProtocol
 from ._text_extraction import (
+    _CachedFont,
+    _get_font,
     _layout_mode,
 )
 from ._text_extraction._text_extractor import TextExtraction
 from ._utils import (
     CompressedTransformationMatrix,
     TransformationMatrixType,
-    _CachedFont,
     _human_readable_bytes,
     _TraversalState,
     deprecation,
@@ -137,19 +138,6 @@ def _get_font_resources(resources: Any) -> DictionaryObject:
         )
         return DictionaryObject()
     return fonts
-
-
-def _get_font(font_resource: DictionaryObject, space_width: float, traversal_state: _TraversalState) -> Font:
-    """Build the font of a font dictionary once per text extraction, as form XObjects can be invoked many times."""
-    key = (id(font_resource), space_width)
-    if (cached := traversal_state.fonts.get(key)) is not None:
-        return cached.font
-    font = Font.from_font_resource(font_resource)
-    # Override space width, if applicable
-    if font.character_widths.get(font.space_char, 0) == 0:
-        font.space_width = space_width
-    traversal_state.fonts[key] = _CachedFont(font_resource, font)
-    return font
 
 
 def _get_rectangle(self: Any, name: str, defaults: Iterable[str]) -> RectangleObject:
@@ -600,6 +588,8 @@ class PageObject(DictionaryObject):
         DictionaryObject.__init__(self)
         self.pdf = pdf
         self._content_stream_images: dict[str, ImageFile | None] | None = None
+        self._text_extraction_fonts: dict[tuple[int, float], _CachedFont] | None = None
+        """The fonts built during the running text extraction by the id of their font dictionary and the space width."""
         self.indirect_reference = indirect_reference
         if not is_null_or_none(indirect_reference):
             assert indirect_reference is not None, "mypy"
@@ -1923,8 +1913,25 @@ class PageObject(DictionaryObject):
         """
         if known_ids is None:
             known_ids = set()
-        if traversal_state is None:
-            traversal_state = _TraversalState()
+        if traversal_state is None or self._text_extraction_fonts is None:
+            # Keep the fonts only while this extraction runs, and restore the cache of an extraction calling this one.
+            outer_fonts = self._text_extraction_fonts
+            self._text_extraction_fonts = {}
+            try:
+                return self._extract_text(
+                    obj,
+                    pdf,
+                    orientations,
+                    space_width,
+                    content_key,
+                    visitor_operand_before,
+                    visitor_operand_after,
+                    visitor_text,
+                    known_ids=known_ids,
+                    traversal_state=_TraversalState() if traversal_state is None else traversal_state,
+                )
+            finally:
+                self._text_extraction_fonts = outer_fonts
 
         resources_dict = _get_page_resources(obj)
         if not resources_dict:
@@ -1939,7 +1946,7 @@ class PageObject(DictionaryObject):
                 try:
                     font_resource_object = cast(DictionaryObject, font_resources_dict[font_resource].get_object())
                     font_resources[font_resource] = font_resource_object
-                    fonts[font_resource] = _get_font(font_resource_object, space_width, traversal_state)
+                    fonts[font_resource] = _get_font(font_resource_object, space_width, self._text_extraction_fonts)
                 except (AttributeError, TypeError):
                     pass
 
