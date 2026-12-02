@@ -1333,6 +1333,14 @@ class Encryption:
                 _get_entry(stm_crypt_filter, "/Length", expected_types=(int, float), type_name="number", default=16)
             )
             key_bits = cf_length if cf_length > 32 else cf_length * 8
+        if key_bits % 8 != 0 or not (40 <= key_bits <= 128 or key_bits == 256):
+            # ISO 32000-1:2008, 7.6.2 limits legacy key lengths to 40 to 128 bits
+            # in 8-bit increments. ISO 32000-2:2020, 7.6.6 allows 256-bit
+            # AESV3 keys. Reject other lengths before they reach cryptography.
+            # Restored from #4226 (reverted in #4261): with the crypt-filter
+            # /Length now parsed correctly for bits-written files (#4260),
+            # legitimate files report 128 bits and pass this check.
+            raise PdfReadError(f"Invalid encryption key length: {key_bits} bits")
         encrypt_metadata = encryption_entry.get("/EncryptMetadata", NullObject()).get_object()
         if isinstance(encrypt_metadata, BooleanObject):
             encrypt_metadata = encrypt_metadata.value
