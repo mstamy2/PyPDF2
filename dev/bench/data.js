@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796227587674,
+  "lastUpdate": 1796227706642,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -182827,6 +182827,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.030843882971387845",
             "extra": "mean: 502.89343280001054 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "metsw24@gmail.com",
+            "name": "metsw24-max",
+            "username": "metsw24-max"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "92783cd6caa078c0999379292585630e723f4122",
+          "message": "ROB: End a recovered stream at the end-of-line before endstream (#4557)\n\n* BUG: End a recovered stream at the end-of-line before endstream\n\n* TST: Cover the recovered stream end-of-line with a unit test",
+          "timestamp": "2026-12-02T17:04:33+01:00",
+          "tree_id": "17aff9138718be10cb52534fe3934ba8548c3488",
+          "url": "https://github.com/py-pdf/pypdf/commit/92783cd6caa078c0999379292585630e723f4122"
+        },
+        "date": 1796227693224,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 18.337820674460122,
+            "unit": "iter/sec",
+            "range": "stddev: 0.018382629577584197",
+            "extra": "mean: 54.53210704545406 msec\nrounds: 22"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 39.98288901973912,
+            "unit": "iter/sec",
+            "range": "stddev: 0.008364613582889365",
+            "extra": "mean: 25.010698939396573 msec\nrounds: 33"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.5343253141936597,
+            "unit": "iter/sec",
+            "range": "stddev: 0.026775669193402952",
+            "extra": "mean: 651.7522657999905 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 43.705758352657114,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01406317230576382",
+            "extra": "mean: 22.880280258063628 msec\nrounds: 62"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.41981719819469976,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009084352752776838",
+            "extra": "mean: 2.381989123599999 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.585187233369222,
+            "unit": "iter/sec",
+            "range": "stddev: 0.030677525871021252",
+            "extra": "mean: 630.8403063999947 msec\nrounds: 5"
           }
         ]
       }
