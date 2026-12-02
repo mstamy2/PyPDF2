@@ -4,7 +4,7 @@ import sys
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from unittest import mock
 
 import pytest
@@ -611,19 +611,38 @@ def test_content_stream__parse_content_stream__limits() -> None:
         pytest.param(b"9" * 48 + b" 1 1 1 1 1 1 1 1 1 w", id="error-integer-above-safe-length"),
         pytest.param(b"-0." + b"9" * 44 + b" 1 1 1 1 1 1 1 1 1 w", id="decimal-at-safe-length"),
         pytest.param(b"-0." + b"9" * 45 + b" 1 1 1 1 1 1 1 1 1 w", id="error-decimal-above-safe-length"),
+        pytest.param(b"() Tj [] TJ", id="empty-string-and-array"),
+        pytest.param(b"(a\\(b\\)c\\\\d\\101) Tj (a(b)c) Tj", id="escaped-and-nested-paren-strings"),
+        pytest.param(b"(\xfe\xff\x00A) Tj (hello\r\nworld) Tj", id="utf16-and-crlf-literal-strings"),
+        pytest.param(b"(unterminated", id="error-unterminated-literal-string"),
+        pytest.param(b"[(Hello) -120.5 (World) 40 ()] TJ [3 2] 0 d", id="simple-tj-and-dash-arrays"),
+        pytest.param(b"[/Name (str) 1] TJ [(a) (b\\(c\\))] TJ [[1 2] 3] TJ", id="arrays-falling-back-to-generic"),
+        pytest.param(b"[1 % comment\n 2] TJ [1\x0b2] TJ", id="arrays-with-comment-and-vtab"),
+        pytest.param(b"[1 0 R] TJ", id="error-indirect-reference-in-array"),
+        pytest.param(b"[1 2", id="unterminated-array"),
+        pytest.param(b"[" + b"9" * 70 + b"] TJ", id="error-overlong-integer-in-array"),
     ],
 )
-def test_content_stream__parse_content_stream__simple_tokens(data: bytes, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize("forced_encoding", [None, "bytes"])
+def test_content_stream__parse_content_stream__simple_tokens(
+    data: bytes, forced_encoding: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
     """
     Content stream tokens are parsed the same with and without the regular expression for simple tokens.
 
     The operations, the operand types, the warnings and the exceptions are compared for
     snippets with tokens at the edge of what the regular expression accepts.
     ISO 32000-2:2020, 7.8.2 (content streams), 7.2.3 (white-space and delimiter
-    characters), 7.3.3 (numbers) and 7.3.5 (names).
+    characters), 7.3.3 (numbers), 7.3.4.2 (literal strings), 7.3.5 (names) and
+    7.3.6 (arrays).
     """
+    def snapshot(value: object) -> object:
+        if isinstance(value, list):
+            return type(value), [snapshot(item) for item in value]
+        return type(value), value
+
     def parse() -> tuple[list[tuple[object, bytes]], str]:
-        content_stream = ContentStream(stream=None, pdf=None)
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding=forced_encoding)
         try:
             content_stream._parse_content_stream(BytesIO(data))
             error = ""
@@ -631,7 +650,7 @@ def test_content_stream__parse_content_stream__simple_tokens(data: bytes, caplog
             error = repr(exception)
         operations = [
             (
-                [(type(operand), operand) for operand in operands] if isinstance(operands, list) else operands,
+                [snapshot(operand) for operand in operands] if isinstance(operands, list) else operands,
                 operator,
             )
             for operands, operator in content_stream._operations
@@ -648,18 +667,203 @@ def test_content_stream__parse_content_stream__simple_tokens(data: bytes, caplog
     assert caplog.text == warnings
 
 
-def test_content_stream__parse_content_stream__simple_tokens_without_read_object() -> None:
+@pytest.mark.parametrize(
+    ("forced_encoding", "expected_string_type"),
+    [(None, TextStringObject), ("bytes", ByteStringObject)],
+)
+def test_content_stream__parse_content_stream__simple_tokens_without_read_object(
+    forced_encoding: str | None, expected_string_type: type[TextStringObject] | type[ByteStringObject]
+) -> None:
     """
-    Numbers, names and operators of a content stream are parsed without the generic object parser.
+    Numbers, names, operators, plain literal strings and simple arrays are parsed without read_object().
 
     ISO 32000-2:2020, 7.8.2: a content stream is a sequence of operands and operators.
     """
-    content_stream = ContentStream(stream=None, pdf=None)
+    content_stream = ContentStream(stream=None, pdf=None, forced_encoding=forced_encoding)
     with mock.patch("pypdf.generic._data_structures.read_object", side_effect=AssertionError):
-        content_stream._parse_content_stream(BytesIO(b"q 1 0 0 1 72 720 cm /F1 12.5 Tf T*\nQ"))
+        content_stream._parse_content_stream(
+            BytesIO(b"q 1 0 0 1 72 720 cm /F1 12.5 Tf (Hello) Tj [(W) -120.5 (orld)] TJ [] 0 d T*\nQ")
+        )
+    make_string: Callable[[str], TextStringObject | ByteStringObject] = (
+        (lambda text: ByteStringObject(text.encode()))
+        if expected_string_type is ByteStringObject
+        else TextStringObject
+    )
+    hello = make_string("Hello")
+    w = make_string("W")
+    orld = make_string("orld")
     assert content_stream._operations == [
-        ([], b"q"), ([1, 0, 0, 1, 72, 720], b"cm"), (["/F1", 12.5], b"Tf"), ([], b"T*"), ([], b"Q")
+        ([], b"q"),
+        ([1, 0, 0, 1, 72, 720], b"cm"),
+        (["/F1", 12.5], b"Tf"),
+        ([hello], b"Tj"),
+        ([[w, -120.5, orld]], b"TJ"),
+        ([[], 0], b"d"),
+        ([], b"T*"),
+        ([], b"Q"),
     ]
+    assert type(content_stream._operations[3][0][0]) is expected_string_type
+    assert type(content_stream._operations[4][0][0]) is ArrayObject
+    assert type(content_stream._operations[4][0][0][0]) is expected_string_type
+
+
+def test_content_stream__parse_content_stream__simple_array_limits() -> None:
+    """Simple arrays in content streams enforce array_maximum_element_count and stream_parsing_work_maximum_count."""
+    with apply_configuration(array_maximum_element_count=3):
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        content_stream._parse_content_stream(BytesIO(b"[(a) -10 (b)] TJ"))
+        assert len(content_stream._operations) == 1
+
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        with pytest.raises(LimitReachedError, match=r"^Reached maximum array element count\.$"):
+            content_stream._parse_content_stream(BytesIO(b"[(a) -10 (b) -20] TJ"))
+
+    # Exact token budget: `[` (1) + 3 elements (3) + `TJ` (1) = 5 tokens.
+    with apply_configuration(stream_parsing_work_maximum_count=5):
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        content_stream._parse_content_stream(BytesIO(b"[(a) -10 (b)] TJ"))
+        assert len(content_stream._operations) == 1
+
+    # Budget exhausted inside the simple array raises the array token limit message.
+    with apply_configuration(stream_parsing_work_maximum_count=3):
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        with pytest.raises(LimitReachedError, match=r"^Reached maximum number of tokens\.$"):
+            content_stream._parse_content_stream(BytesIO(b"[(a) -10 (b)] TJ"))
+
+    # Budget exhausted on the `[` token itself raises the stream token limit message.
+    with apply_configuration(stream_parsing_work_maximum_count=1):
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        with pytest.raises(LimitReachedError, match=r"^Reached maximum number of tokens per stream\.$"):
+            content_stream._parse_content_stream(BytesIO(b"q [(a)] TJ"))
+
+
+def test_content_stream__parse_content_stream__simple_array_fallback_does_not_decode_twice() -> None:
+    """Parsing a mixed array preserves decoded prefix strings and the remaining token budget."""
+    from pypdf.generic import _utils as generic_utils  # noqa: PLC0415
+
+    calls: list[bytes] = []
+    original = generic_utils.create_string_object
+
+    def recording_create(
+        string: str | bytes, forced_encoding: str | list[str] | dict[int, str] | None = None
+    ) -> TextStringObject | ByteStringObject:
+        if isinstance(string, bytes):
+            calls.append(string)
+        return original(string, forced_encoding)
+
+    data = b"[(prefix) % comment\n /Name (after)] TJ"
+    # The array, its three elements and TJ consume five tokens across both parsers.
+    with (
+        apply_configuration(stream_parsing_work_maximum_count=5),
+        mock.patch("pypdf.generic._data_structures.create_string_object", side_effect=recording_create),
+        mock.patch("pypdf.generic._utils.create_string_object", side_effect=recording_create),
+    ):
+        content_stream = ContentStream(stream=None, pdf=None)
+        content_stream._parse_content_stream(BytesIO(data))
+
+    assert calls == [b"prefix", b"after"]
+    expected_array = [TextStringObject("prefix"), NameObject("/Name"), TextStringObject("after")]
+    assert content_stream._operations == [([expected_array], b"TJ")]
+    with (
+        apply_configuration(stream_parsing_work_maximum_count=4),
+        pytest.raises(LimitReachedError, match=r"^Reached maximum number of tokens per stream\.$"),
+    ):
+        ContentStream(stream=None, pdf=None)._parse_content_stream(BytesIO(data))
+
+
+def test_content_stream__parse_content_stream__exhausted_budget_skips_regex_scan() -> None:
+    """When parsing budget or array element limit is exhausted, regex matching does not scan the next string."""
+    from pypdf.generic import _data_structures as ds  # noqa: PLC0415
+
+    data = b"q (" + b"A" * 10_000 + b") Tj"
+    with (
+        apply_configuration(stream_parsing_work_maximum_count=1),
+        mock.patch.object(ds, "_CONTENT_STREAM_SIMPLE_TOKEN", wraps=ds._CONTENT_STREAM_SIMPLE_TOKEN) as tokens,
+    ):
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        with pytest.raises(LimitReachedError, match=r"^Reached maximum number of tokens per stream\.$"):
+            content_stream._parse_content_stream(BytesIO(data))
+    tokens.match.assert_called_once_with(data, 0)
+
+    data = b"[(ok) (" + b"B" * 10_000 + b")] TJ"
+    with (
+        apply_configuration(array_maximum_element_count=1),
+        mock.patch.object(
+            ds, "_CONTENT_STREAM_SIMPLE_ARRAY_ELEMENT", wraps=ds._CONTENT_STREAM_SIMPLE_ARRAY_ELEMENT,
+        ) as elements,
+    ):
+        content_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        with pytest.raises(LimitReachedError, match=r"^Reached maximum array element count\.$"):
+            content_stream._parse_content_stream(BytesIO(data))
+    elements.match.assert_called_once_with(data, 1)
+
+
+@pytest.mark.parametrize("exc_type", [MemoryError, RecursionError, LimitReachedError])
+@pytest.mark.parametrize(
+    ("constructor", "data", "forced_encoding"),
+    [
+        ("int", b"[1] TJ", None),
+        ("float", b"[1.5] TJ", None),
+        ("create_string_object", b"[(hello)] TJ", None),
+        ("ByteStringObject", b"[(hello)] TJ", "bytes"),
+    ],
+)
+def test_content_stream__parse_content_stream__simple_array_exception_translation(
+    constructor: str, data: bytes, forced_encoding: str | None, exc_type: type[Exception],
+) -> None:
+    """Element construction preserves limit errors and chains resource errors."""
+    error = exc_type("element construction")
+
+    class FailingConstructor:
+        def __new__(cls, *_args: object) -> NoReturn:
+            raise error
+
+    content_stream = ContentStream(stream=None, pdf=None, forced_encoding=forced_encoding)
+    # The numeric fast paths call int.__new__ and float.__new__ directly.
+    with (
+        mock.patch(f"pypdf.generic._data_structures.{constructor}", FailingConstructor, create=True),
+        pytest.raises(LimitReachedError if isinstance(error, LimitReachedError) else PdfReadError) as exc_info,
+    ):
+        content_stream._parse_content_stream(BytesIO(data))
+
+    if isinstance(error, LimitReachedError):
+        assert exc_info.value is error
+    else:
+        assert str(exc_info.value) == "Error reading PDF file."
+        assert exc_info.value.__cause__ is error
+
+
+@pytest.mark.parametrize("exc_type", [MemoryError, RecursionError, LimitReachedError])
+def test_content_stream__parse_content_stream__simple_array_append_error(exc_type: type[Exception]) -> None:
+    """Both array parsers propagate an error appending the constructed element."""
+    error = exc_type("append")
+    text = TextStringObject("hello")
+    content_stream = ContentStream(stream=None, pdf=None)
+    with (
+        mock.patch("pypdf.generic._data_structures.create_string_object", return_value=text),
+        mock.patch("pypdf.generic._utils.create_string_object", return_value=text),
+        mock.patch.object(ArrayObject, "append", side_effect=error) as append,
+    ):
+        with pytest.raises(exc_type) as generic:
+            ArrayObject.read_from_stream(BytesIO(b"[(hello)]"), pdf=None)
+        with pytest.raises(exc_type) as fast:
+            content_stream._parse_content_stream(BytesIO(b"[(hello)] TJ"))
+
+    assert generic.value is fast.value is error
+    assert append.call_count == 2
+    assert all(call.args[0] is text for call in append.call_args_list)
+
+
+def test_content_stream__parse_content_stream__negative_array_limit() -> None:
+    """A negative array_maximum_element_count allows empty arrays and rejects non-empty simple arrays."""
+    with apply_configuration(array_maximum_element_count=-1):
+        empty_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        empty_stream._parse_content_stream(BytesIO(b"[] TJ"))
+        assert empty_stream._operations == [([[]], b"TJ")]
+
+        non_empty_stream = ContentStream(stream=None, pdf=None, forced_encoding="bytes")
+        with pytest.raises(LimitReachedError, match=r"^Reached maximum array element count\.$"):
+            non_empty_stream._parse_content_stream(BytesIO(b"[1] TJ"))
 
 
 def test_tree_object__insert_child__cycle() -> None:
