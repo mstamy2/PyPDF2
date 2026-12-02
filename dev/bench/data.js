@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796241548245,
+  "lastUpdate": 1796241597808,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -183157,6 +183157,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.021118448972633583",
             "extra": "mean: 681.3675092000153 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "149ee0813eb2f8b6af77ba2c1a5e365cb5efc1a4",
+          "message": "PI: Walk shared arrays of name trees only once (#4575)\n\nReading the attachments or named destinations of a PDF walks a name tree\n(ISO 32000-2:2020, 7.9.6). When n of its nodes share one /Kids array of\nk entries, or n leaves share one /Names array of k entries, reading\ntook O(n * k) and now takes O(n + k), worst case. For 10,000 nodes\nsharing /Kids of 10,000 entries, reading the attachments went from 80 s\nto 0.19 s.\n\n## The Problem\n\n_iter_name_tree() yields every node once: a set of visited nodes skips\na node that is reached again. But it walked the /Kids array of every\nnode, even if another node had the same array. With n nodes sharing one\n/Kids array of k entries, it went through all k entries n times, only\nto skip them as visited.\n\nLeaves that share one /Names array had the same problem in all three\nusers of the walk. reader.named_destinations built the destinations of\nthe array once per leaf. EmbeddedFile._load() read the array once per\nleaf, and its entries counted against embedded_files_maximum_count once\nper leaf. _flatten_name_tree(), used when adding an attachment or a\nnamed destination, copied the array once per leaf.\n\n## The Solution\n\n_iter_name_tree() also remembers the arrays of the tree it has used:\n\n* It walks every /Kids array only once.\n* It skips a leaf whose /Names array it has already yielded with\n  another leaf.\n\nThe order of the nodes stays the same, and the callers need no changes.\nThe work is now linear in the distinct nodes and arrays of the tree.\n\n## Benchmark\n\nCPU time in ms, best of 3, main cfad2836 against this commit. \"Nodes\"\nis the number of name tree nodes that share one array: a /Kids array\nwith as many references to one leaf, or a /Names array of 1,000\ndestinations. The last row reads the named destinations of\nPDF32000_2008.pdf, a real file without shared arrays; it varies by about\n10 % between runs.\n\n| Scenario                                 |  Nodes | main (ms) | PR (ms) | Speedup |\n|------------------------------------------|-------:|----------:|--------:|--------:|\n| reader.attachments, shared /Kids         |  1,000 |     626.9 |    18.4 |     34× |\n| reader.attachments, shared /Kids         |  3,000 |   6,129.5 |    54.3 |    113× |\n| reader.attachments, shared /Kids         | 10,000 |  79,696.7 |   188.3 |    423× |\n| reader.named_destinations, shared /Names |    100 |     979.6 |    31.4 |     31× |\n| reader.named_destinations, shared /Names |  1,000 |  10,071.9 |    41.5 |    243× |\n| reader.named_destinations, PDF32000_2008 |    227 |     338.9 |   314.4 |   1.08× |\n\nCreated via:\n\n    import time\n    from io import BytesIO\n    from pypdf import PdfReader\n\n    def create_pdf(n, key, kid, shared):\n        objects = [\n            b\"<< /Type /Catalog /Pages 2 0 R /Names << /%s 4 0 R >> >>\" % key,\n            b\"<< /Type /Pages /Kids [3 0 R] /Count 1 >>\",\n            b\"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>\",\n            b\"<< /Kids [\" + kid * n + b\"] >>\",\n            shared,\n            b\"<< /Names [(a) 7 0 R] >>\",\n            b\"<< /Type /Filespec /F (a) /EF << /F 8 0 R >> >>\",\n            b\"<< /Length 0 >>\\nstream\\n\\nendstream\",\n        ]\n        data, offsets = bytearray(b\"%PDF-1.7\\n\"), []\n        for number, body in enumerate(objects, 1):\n            offsets.append(len(data))\n            data += b\"%d 0 obj\\n%s\\nendobj\\n\" % (number, body)\n        xref = len(data)\n        data += b\"xref\\n0 9\\n0000000000 65535 f \\n\"\n        data += b\"\".join(b\"%010d 00000 n \\n\" % offset for offset in offsets)\n        data += b\"trailer\\n<< /Size 9 /Root 1 0 R >>\\nstartxref\\n%d\\n%%%%EOF\\n\" % xref\n        return bytes(data)\n\n    def measure_best_of_3(data, read):\n        best = float(\"inf\")\n        for _ in range(3):\n            reader = PdfReader(BytesIO(data))\n            start = time.process_time()\n            read(reader)\n            best = min(best, time.process_time() - start)\n        return best * 1000\n\n    # n nodes sharing one /Kids array of n references to one leaf\n    for n in (1_000, 3_000, 10_000):\n        data = create_pdf(n, b\"EmbeddedFiles\", b\"<< /Kids 5 0 R >> \", b\"[\" + b\"6 0 R \" * n + b\"]\")\n        print(\"attachments\", n, measure_best_of_3(data, lambda r: r.attachments))\n    # n leaves sharing one /Names array of 1,000 destinations\n    names = b\"[\" + b\" \".join(b\"(k%05d) [3 0 R /Fit]\" % i for i in range(1_000)) + b\"]\"\n    for n in (100, 1_000):\n        data = create_pdf(n, b\"Dests\", b\"<< /Names 5 0 R >> \", names)\n        print(\"named_destinations\", n, measure_best_of_3(data, lambda r: r.named_destinations))\n    with open(\"PDF32000_2008.pdf\", \"rb\") as f:\n        print(\"PDF32000_2008\", measure_best_of_3(f.read(), lambda r: r.named_destinations))\n\n## Behavior\n\nWhat stays the same:\n\n- The nodes of a name tree without shared arrays, their order and depth,\n  and so the attachments and named destinations read from it.\n- Distinct leaves that hold the same name: each of them is listed.\n- A real cycle in a named destination tree still logs \"Detected cycle\n  in destination tree.\".\n\nWhat changed:\n\n- Named destination nodes that share a /Kids array no longer log\n  \"Detected cycle in destination tree.\" for every node after the first;\n  sharing an array is not a cycle.\n- A leaf whose /Names array was already read with another leaf is\n  skipped, so it no longer counts against\n  named_destinations_maximum_entries or embedded_files_maximum_count.\n  For 100,000 leaves sharing a single name, reader.attachments raised\n  LimitReachedError and now returns the file.\n- _flatten_name_tree() copies a /Names array shared by several leaves\n  once instead of once per leaf.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T20:56:31+01:00",
+          "tree_id": "e078efa95dbf46f3981e447406320e7a55b5d44b",
+          "url": "https://github.com/py-pdf/pypdf/commit/149ee0813eb2f8b6af77ba2c1a5e365cb5efc1a4"
+        },
+        "date": 1796241588221,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 65.73472824110587,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00920440580071263",
+            "extra": "mean: 15.212658921052181 msec\nrounds: 76"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 59.70209901740833,
+            "unit": "iter/sec",
+            "range": "stddev: 0.006783855989237167",
+            "extra": "mean: 16.749829846156892 msec\nrounds: 52"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.9779885376695916,
+            "unit": "iter/sec",
+            "range": "stddev: 0.020806786896307147",
+            "extra": "mean: 505.5641025999933 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 55.841235659758176,
+            "unit": "iter/sec",
+            "range": "stddev: 0.014237069248467602",
+            "extra": "mean: 17.907913178945773 msec\nrounds: 95"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.49028259326517654,
+            "unit": "iter/sec",
+            "range": "stddev: 0.011981661518112774",
+            "extra": "mean: 2.0396400234000054 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.9121090450028353,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02830552484628858",
+            "extra": "mean: 522.9827256000021 msec\nrounds: 5"
           }
         ]
       }
