@@ -513,6 +513,22 @@ def test_page_rotation():
     assert math.isclose(page.mediabox.top, 612, abs_tol=0.1)
 
 
+@pytest.mark.parametrize("indirect", [False, True], ids=["direct", "indirect"])
+def test_page_rotation__null(indirect):
+    """A null /Rotate is the same as a missing one, so the page is not rotated."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 200)
+    null = NullObject()
+    page[NameObject("/Rotate")] = writer._add_object(null) if indirect else null
+
+    assert page.rotation == 0
+    page.transfer_rotation_to_content()
+    assert page.mediabox == RectangleObject((0, 0, 100, 200))
+
+    page.rotate(90)
+    assert page.rotation == 90
+
+
 def test_page_indirect_rotation():
     reader = PdfReader(RESOURCE_ROOT / "indirect-rotation.pdf")
     page = reader.pages[0]
