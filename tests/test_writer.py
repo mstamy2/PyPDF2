@@ -3775,14 +3775,23 @@ def test_no_resource_for_14_std_fonts():
 
 @pytest.mark.enable_socket
 def test_field_box_upside_down():
-    """Cf #2724"""
+    """
+    A field whose /Rect gives its top edge first gets a positive size.
+
+    The /Rect of the field FreightTrainMiles is
+    [45.8728 496.338 152.168 484.503]. A rectangle may be given by any two
+    diagonally opposite corners (ISO 32000-2:2020, 7.9.5), so the appearance
+    has the /BBox [0 0 106.295 11.835], and its text is clipped to that box,
+    as the field has no border. Reported in #2724, where such fields were not
+    shown after filling them.
+    """
     url = "https://github.com/user-attachments/files/15996356/FRA.F.6180.55.pdf"
     name = "iss2724.pdf"
     writer = PdfWriter(BytesIO(get_data_from_url(url=url, name=name)))
     writer.update_page_form_field_values(None, {"FreightTrainMiles": "0"})
     assert  (
-        b"q\n/Tx BMC \nq\n2 0 100.295 11.835 re\n"
-        b"W\nBT\n/Arial 8.0 Tf 0 g\n2 3.046 Td\n(0) Tj\nET\n"
+        b"q\n/Tx BMC \nq\n0 0 106.295 11.835 re\n"
+        b"W\nn\nBT\n/Arial 8.0 Tf 0 g\n2 3.046 Td\n(0) Tj\nET\n"
         b"Q\nEMC\nQ\n"
     ) in writer.pages[0]["/Annots"][13].get_object()["/AP"]["/N"].get_data()
     box = writer.pages[0]["/Annots"][13].get_object()["/AP"]["/N"]["/BBox"]
