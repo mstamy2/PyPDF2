@@ -56,11 +56,10 @@ GHOSTSCRIPT_BINARY = shutil.which("gs")
 
 
 def _get_write_target(convert) -> Any:
-    target = convert
-    if callable(convert):
-        with NamedTemporaryFile(suffix=".pdf", delete=False) as temporary:
-            target = temporary.name
-    return target
+    if convert is BytesIO:
+        return BytesIO()
+    with NamedTemporaryFile(suffix=".pdf", delete=False) as temporary:
+        return convert(temporary.name)
 
 
 def test_writer_exception_non_binary(tmp_path, caplog):
@@ -595,9 +594,9 @@ def test_insert_page__after_deleting_only_page_of_node():
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_traditional_usage(convert, needs_cleanup):
@@ -620,9 +619,9 @@ def test_writer_operations_by_traditional_usage(convert, needs_cleanup):
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_semi_traditional_usage(convert, needs_cleanup):
@@ -646,9 +645,9 @@ def test_writer_operations_by_semi_traditional_usage(convert, needs_cleanup):
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operations_by_semi_new_traditional_usage(convert, needs_cleanup):
@@ -667,9 +666,9 @@ def test_writer_operations_by_semi_new_traditional_usage(convert, needs_cleanup)
 @pytest.mark.parametrize(
     ("convert", "needs_cleanup"),
     [
-        (str, True),
-        (Path, True),
-        (BytesIO(), False),
+        pytest.param(str, True, id="str"),
+        pytest.param(Path, True, id="path"),
+        pytest.param(BytesIO, False, id="bytes-io"),
     ],
 )
 def test_writer_operation_by_new_usage(convert, needs_cleanup):
@@ -811,6 +810,40 @@ def test_remove_objects_from_page__text_filters_only_narrow_text():
     assert b"(drop)" not in data
     assert b"(keep)" in data
     assert b"re" not in data
+
+
+def test_remove_objects_from_page__text_filters_follow_the_graphics_state():
+    """Q restores the font a Tf set before the matching q, so the text after it uses that font."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+    writer._merge_content_stream_to_page(
+        page, b"BT /F1 12 Tf q /F2 12 Tf (inner) Tj Q (outer) Tj ET"
+    )
+
+    writer.remove_objects_from_page(
+        writer.pages[0], ObjectDeletionFlag.TEXT, text_filters={"font_ids": ["/F2"]}
+    )
+
+    data = writer.pages[0].get_contents().get_data()
+    assert b"(inner)" not in data
+    assert b"(outer)" in data
+
+
+def test_remove_objects_from_page__text_filters_with_unbalanced_q():
+    """A Q that restores nothing keeps the font in force instead of raising."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+    writer._merge_content_stream_to_page(
+        page, b"BT /F1 12 Tf (before) Tj Q (after) Tj ET"
+    )
+
+    writer.remove_objects_from_page(
+        writer.pages[0], ObjectDeletionFlag.TEXT, text_filters={"font_ids": ["/F1"]}
+    )
+
+    data = writer.pages[0].get_contents().get_data()
+    assert b"(before)" not in data
+    assert b"(after)" not in data
 
 
 def test_remove_text_all_operators(pdf_file_path):
@@ -1058,7 +1091,8 @@ def test_encrypt(use_128bit, user_password, owner_password, pdf_file_path):
     # Test that the data is not there in clear text
     with open(pdf_file_path, "rb") as input_stream:
         data = input_stream.read()
-    assert b"foo" not in data
+    # The field name as written unencrypted; a bare b"foo" turns up in about 1 in 1800 encrypted files.
+    assert b"(foo)" not in data
 
     # Test the user password (str):
     reader = PdfReader(pdf_file_path, password="userpwd")
@@ -2438,6 +2472,32 @@ def test_new_removes():
 
 
 @pytest.mark.enable_socket
+def test_remove_text__font_filter_follows_the_graphics_state():
+    """`Tf` sets the text state, which `Q` restores, so the font in force for a
+    text-showing operator is not always the last one named by a `Tf`.
+    """
+    url = "https://github.com/py-pdf/pypdf/files/10832029/tt2.pdf"
+    name = "GeoBaseWithComments.pdf"
+    reader = PdfReader(BytesIO(get_data_from_url(url=url, name=name)))
+
+    # Page 3 sets Arial,Bold inside a q/Q pair and shows these two headings
+    # after the Q, relying on the restored font.
+    headings = ("FUTURE WORK", "Key word Description")
+
+    writer = PdfWriter(clone_from=reader)
+    writer.remove_text(font_names=["Arial,Bold"])
+    text = writer.pages[2].extract_text()
+    for heading in headings:
+        assert heading not in text
+
+    writer = PdfWriter(clone_from=reader)
+    writer.remove_text(font_names=["Arial"])
+    text = writer.pages[2].extract_text()
+    for heading in headings:
+        assert heading in text
+
+
+@pytest.mark.enable_socket
 def test_late_iss1654():
     url = "https://github.com/py-pdf/pypdf/files/10935632/bid1.pdf"
     name = "bid1.pdf"
@@ -2936,6 +2996,58 @@ def test_da_missing_in_annot():
     writer.update_page_form_field_values(
         writer.pages[0], {"PCN-2": "1"}, auto_regenerate=False
     )
+
+
+def _create_writer_with_form_page(*, acro_form=None, annotations=None) -> PdfWriter:
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    if acro_form is not None:
+        writer.root_object[NameObject("/AcroForm")] = acro_form(writer)
+    if annotations is not None:
+        page[NameObject("/Annots")] = annotations(writer)
+    return writer
+
+
+@pytest.mark.parametrize(
+    "acro_form",
+    [
+        pytest.param(lambda _writer: NullObject(), id="null"),
+        pytest.param(lambda writer: writer._add_object(NullObject()), id="reference-to-null"),
+    ],
+)
+def test_update_page_form_field_values__null_acro_form(acro_form):
+    """A null /AcroForm, or a reference to the null object, is read as missing."""
+    writer = _create_writer_with_form_page(acro_form=acro_form)
+
+    with pytest.raises(PyPdfError) as exc:
+        writer.update_page_form_field_values(writer.pages[0], {"foo": "text"})
+    assert exc.value.args[0] == "No /AcroForm dictionary in PDF of PdfWriter Object"
+    with pytest.raises(PyPdfError) as exc:
+        writer.update_page_form_field_values(None, {"foo": "text"})
+    assert exc.value.args[0] == "No /AcroForm dictionary in PDF of PdfWriter Object"
+
+
+@pytest.mark.parametrize(
+    "annotations",
+    [
+        pytest.param(lambda _writer: NullObject(), id="null"),
+        pytest.param(lambda writer: writer._add_object(NullObject()), id="reference-to-null"),
+    ],
+)
+def test_update_page_form_field_values__null_annotations(caplog, annotations):
+    """A null /Annots, or a reference to the null object, is read as missing."""
+    writer = _create_writer_with_form_page(
+        acro_form=lambda _writer: DictionaryObject({NameObject("/Fields"): ArrayObject()}),
+        annotations=annotations,
+    )
+
+    writer.update_page_form_field_values(writer.pages[0], {"foo": "text"})
+    assert "No fields to update on this page" in caplog.text
+
+    # The pages without annotations are skipped without a warning, as when it is missing
+    caplog.clear()
+    writer.update_page_form_field_values(None, {"foo": "text"})
+    assert caplog.text == ""
 
 
 def test_missing_fields(pdf_file_path):
@@ -5090,6 +5202,58 @@ def test_update_page_form_field_values__warns_for_unannotated_page(caplog):
 
     # Assert
     assert "No fields to update on this page" in caplog.text
+
+
+def test_update_page_form_field_values__checkbox_without_appearance(caplog):
+    """Regression test for issue #4528.
+
+    A checkbox widget without an /AP dictionary keeps its value: the value
+    is set (with a warning) and survives a write/read round-trip.
+    """
+    writer = PdfWriter(clone_from=RESOURCE_ROOT / "FormTestFromOo.pdf")
+    checkbox = None
+    for annot in writer.pages[0]["/Annots"]:
+        obj = annot.get_object()
+        if obj.get("/T") == "CheckBox1":
+            checkbox = obj
+            break
+    assert checkbox is not None
+    assert "/AP" in checkbox
+    del checkbox["/AP"]
+
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+
+    writer = PdfWriter(clone_from=stream)
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"CheckBox1": "/Yes"},
+        auto_regenerate=False,
+    )
+    assert "No /AP dictionary in annotation" in caplog.text
+
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+    flds = PdfReader(stream).get_fields()
+    assert flds["CheckBox1"]["/V"] == "/Yes"
+    assert "/AS" not in flds["CheckBox1"].indirect_reference.get_object()
+
+    # Flatten-only mode and the default auto_regenerate=True: no crash, the
+    # value is preserved and no stale appearance stream is stamped.
+    stream.seek(0)
+    writer = PdfWriter(clone_from=stream)
+    writer.update_page_form_field_values(
+        writer.pages[0],
+        {"CheckBox1": None},
+        flatten=True,
+    )
+    writer.update_page_form_field_values(writer.pages[0], {"CheckBox1": "/Yes"})
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+    assert PdfReader(stream).get_fields()["CheckBox1"]["/V"] == "/Yes"
 
 
 def test_update_page_form_field_values__skips_unannotated_page_in_list(caplog):
