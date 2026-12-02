@@ -1418,6 +1418,19 @@ class PdfWriter(PdfDocCommon):
 
         assert self.flattened_pages is not None
         for p in self.flattened_pages:
+            if p.indirect_reference is None:
+                if self.incremental:
+                    # The incremental update keeps /Kids as it is, so the page has no
+                    # object number and changes to it are not written back.
+                    logger_warning(
+                        "A page written as a direct object in /Kids cannot be modified "
+                        "in an incremental update.",
+                        source=__name__,
+                    )
+                    continue
+                # A page written as a direct object in /Kids has no object number of
+                # its own; register it so that the rebuilt /Kids can reference it.
+                self._add_object(p)
             self._replace_object(cast(IndirectObject, p.indirect_reference).idnum, p)
             if not self.incremental:
                 p[NameObject("/Parent")] = self._pages
@@ -3030,25 +3043,32 @@ class PdfWriter(PdfDocCommon):
                 '"pages" must be a tuple of (start, stop[, step]) or a list'
             )
 
-        srcpages = {}
+        srcpages: dict[int, PageObject] = {}
         for page in pages:
             if isinstance(page, PageObject):
                 pg = page
             else:
                 pg = reader.pages[page]
-            assert pg.indirect_reference is not None
+            # A page written as a direct object in /Kids has no object number, so it
+            # cannot be the target of a destination. A negative key cannot collide
+            # with the object numbers of the source document.
+            srcpage_key = (
+                pg.indirect_reference.idnum
+                if pg.indirect_reference is not None
+                else -len(srcpages) - 1
+            )
             if position is None:
                 # numbers in the exclude list identifies that the exclusion is
                 # only applicable to 1st level of cloning
-                srcpages[pg.indirect_reference.idnum] = self.add_page(
+                srcpages[srcpage_key] = self.add_page(
                     pg, [*list(excluded_fields), 1, "/B", 1, "/Annots"]  # type: ignore[list-item]
                 )
             else:
-                srcpages[pg.indirect_reference.idnum] = self.insert_page(
+                srcpages[srcpage_key] = self.insert_page(
                     pg, position, [*list(excluded_fields), 1, "/B", 1, "/Annots"]  # type: ignore[list-item]
                 )
                 position += 1
-            srcpages[pg.indirect_reference.idnum].original_page = pg
+            srcpages[srcpage_key].original_page = pg
 
         reader._named_destinations = (
             reader.named_destinations
@@ -3169,11 +3189,19 @@ class PdfWriter(PdfDocCommon):
                 p = reader.pages[dest["/Page"]]
             except IndexError:
                 return
-            assert p.indirect_reference is not None
-            try:
-                arr[NumberObject(0)] = NumberObject(
-                    srcpages[p.indirect_reference.idnum].page_number
+            if p.indirect_reference is not None:
+                page_key: int | None = p.indirect_reference.idnum
+            else:
+                # A page written as a direct object in /Kids has no object number;
+                # merge() stores it under a key that cannot collide with object numbers.
+                page_key = next(
+                    (key for key, page in srcpages.items() if page.original_page is p),
+                    None,
                 )
+            if page_key is None:
+                return
+            try:
+                arr[NumberObject(0)] = NumberObject(srcpages[page_key].page_number)
                 self._add_named_destination_array_indexed(dest["/Title"], arr, named_destinations)
             except KeyError:
                 pass

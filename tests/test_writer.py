@@ -5642,3 +5642,72 @@ def test_merge_page__annotations_maximum_per_page() -> None:
         match=r"^Maximum annotations per page exceeded: 15 > 5\.$",
     ):
         left_page.merge_page(right.pages[0])
+
+
+def _build_pdf_with_direct_page_in_kids(*, named_destination: bool = False) -> bytes:
+    """Build a PDF whose only page is a direct dictionary inside /Kids (issue #4523)."""
+    names = b" /Names << /Dests << /Names [(dest1) [0 /Fit]] >> >>" if named_destination else b""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R" + names + b" >>",
+        (
+            b"<< /Type /Pages /Count 1 /Kids [<< /Type /Page /Parent 2 0 R "
+            b"/MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> "
+            b"/Contents 5 0 R >>] >>"
+        ),
+        b"% placeholder",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    content = b"BT /F1 12 Tf 72 720 Td (Hello World) Tj ET"
+    objects.append(b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream")
+
+    parts = [b"%PDF-1.7\n"]
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(b"".join(parts)))
+        parts.append(f"{number} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref_offset = len(b"".join(parts))
+    parts.append(b"xref\n0 " + str(len(objects) + 1).encode() + b"\n")
+    parts.append(b"0000000000 65535 f \n")
+    parts.extend(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    parts.append(b"trailer\n<< /Size " + str(len(objects) + 1).encode() + b" /Root 1 0 R >>\n")
+    parts.append(f"startxref\n{xref_offset}\n%%EOF".encode())
+    return b"".join(parts)
+
+
+def test_clone_from__direct_page_in_kids() -> None:
+    """A page written as a direct object in /Kids is cloned (regression test for issue #4523)."""
+    writer = PdfWriter(clone_from=BytesIO(_build_pdf_with_direct_page_in_kids()))
+
+    assert len(writer.pages) == 1
+    assert writer.pages[0].extract_text() == "Hello World"
+
+    output = BytesIO()
+    writer.write(output)
+    assert PdfReader(BytesIO(output.getvalue())).pages[0].extract_text() == "Hello World"
+
+
+def test_append__direct_page_in_kids() -> None:
+    """A page written as a direct object in /Kids is appended (regression test for issue #4523)."""
+    writer = PdfWriter()
+    writer.append(BytesIO(_build_pdf_with_direct_page_in_kids()))
+
+    assert len(writer.pages) == 1
+    assert writer.pages[0].extract_text() == "Hello World"
+
+
+def test_merge__direct_page_in_kids() -> None:
+    """A page written as a direct object in /Kids is inserted (regression test for issue #4523)."""
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    writer.merge(0, BytesIO(_build_pdf_with_direct_page_in_kids()))
+
+    assert [page.extract_text() for page in writer.pages] == ["Hello World", ""]
+
+
+def test_append__named_destination_to_direct_page() -> None:
+    """A named destination with an integer page number to a direct page is merged (regression test for issue #4523)."""
+    writer = PdfWriter()
+    writer.append(BytesIO(_build_pdf_with_direct_page_in_kids(named_destination=True)))
+
+    assert len(writer.pages) == 1
+    assert "dest1" in writer.named_destinations
