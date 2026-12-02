@@ -158,7 +158,10 @@ class CryptAES(CryptBase):
             if strict:
                 raise PdfStreamError(exception) from exception
             logger_warning("Ignoring padding error: %(exception)s", source=__name__, exception=exception)
-            return padded_data[: -padded_data[-1]]
+            padding_length = padded_data[-1]
+            if 0 < padding_length <= 16:
+                return padded_data[:-padding_length]
+            return padded_data
 
 
 def rc4_encrypt(key: bytes, data: bytes) -> bytes:
