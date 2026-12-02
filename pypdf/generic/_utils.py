@@ -23,7 +23,7 @@ def read_hex_string_from_stream(
 ) -> Union["TextStringObject", "ByteStringObject"]:
     stream.read(1)
     chunk = stream.read(_HEX_STRING_CHUNK_SIZE)
-    if chunk[:1] == b">":
+    if chunk.startswith(b">"):
         # The string is empty.
         stream.seek(1 - len(chunk), 1)
         return create_string_object(b"", forced_encoding)

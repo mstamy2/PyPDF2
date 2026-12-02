@@ -171,15 +171,15 @@ def test_read_hex_string_from_stream_non_hex():
 @pytest.mark.parametrize(
     ("data", "expected", "position"),
     [
-        (b"<>", "", 2),
-        (b"<> /Next 1 0 R", "", 2),
-        (b"<414>", "A@", 5),
-        (b"<4 1\x00\t\n\x0c\r 42>/Next", "AB", 13),
-        (b"< 41>", "A", 5),
-        (b"<" + b"4" * 254 + b">", "D" * 127, 256),
-        (b"<" + b"4" * 255 + b">", "D" * 127 + "@", 257),
-        (b"<" + b"4" * 256 + b">", "D" * 128, 258),
-        (b"<" + b"41" * 300 + b">]", "A" * 300, 602),
+        pytest.param(b"<>", "", 2, id="empty"),
+        pytest.param(b"<> /Next 1 0 R", "", 2, id="empty-before-more-data"),
+        pytest.param(b"<414>", "A@", 5, id="odd-number-of-digits"),
+        pytest.param(b"<4 1\x00\t\n\x0c\r 42>/Next", "AB", 13, id="all-whitespaces"),
+        pytest.param(b"< 41>", "A", 5, id="leading-whitespace"),
+        pytest.param(b"<" + b"4" * 254 + b">", "D" * 127, 256, id="end-before-chunk-edge"),
+        pytest.param(b"<" + b"4" * 255 + b">", "D" * 127 + "@", 257, id="end-at-chunk-edge"),
+        pytest.param(b"<" + b"4" * 256 + b">", "D" * 128, 258, id="end-after-chunk-edge"),
+        pytest.param(b"<" + b"41" * 300 + b">]", "A" * 300, 602, id="two-chunks"),
     ],
 )
 def test_read_hex_string_from_stream__position(data, expected, position):
@@ -191,11 +191,23 @@ def test_read_hex_string_from_stream__position(data, expected, position):
 @pytest.mark.parametrize(
     ("data", "message", "position"),
     [
-        (b"<41 4G>", "Invalid hexadecimal character b'G' in hex string", 6),
-        (b"<41\x0b42>", "Invalid hexadecimal character b'\\x0b' in hex string", 4),
-        (b"<" + b"41" * 300 + b"Z>", "Invalid hexadecimal character b'Z' in hex string", 602),
-        (b"<4141", STREAM_TRUNCATED_PREMATURELY, 5),
-        (b"<" + b"41" * 300, STREAM_TRUNCATED_PREMATURELY, 601),
+        pytest.param(
+            b"<41 4G>", "Invalid hexadecimal character b'G' in hex string", 6, id="invalid-character"
+        ),
+        pytest.param(
+            b"<41\x0b42>",
+            "Invalid hexadecimal character b'\\x0b' in hex string",
+            4,
+            id="vertical-tab",
+        ),
+        pytest.param(
+            b"<" + b"41" * 300 + b"Z>",
+            "Invalid hexadecimal character b'Z' in hex string",
+            602,
+            id="invalid-character-in-second-chunk",
+        ),
+        pytest.param(b"<4141", STREAM_TRUNCATED_PREMATURELY, 5, id="truncated"),
+        pytest.param(b"<" + b"41" * 300, STREAM_TRUNCATED_PREMATURELY, 601, id="truncated-in-second-chunk"),
     ],
 )
 def test_read_hex_string_from_stream__error_position(data, message, position):
