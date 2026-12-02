@@ -1672,7 +1672,7 @@ def test_merge_page__resources_are_not_a_dictionary(caplog, resources, expected,
 @pytest.mark.parametrize("category", ["/XObject", "/Font", "/ProcSet"])
 @pytest.mark.parametrize("null_page", ["target", "merged"])
 @pytest.mark.parametrize("attached", [True, False], ids=["writer page", "detached page"])
-def test_merge_page__null_resource_category(category, null_page, attached):
+def test_merge_page__ignores_null_resource_category(category, null_page, attached):
     """A null resource category is the same as a missing one, so the other one is kept."""
     def resources() -> DictionaryObject:
         font = DictionaryObject({NameObject("/Type"): NameObject("/Font")})

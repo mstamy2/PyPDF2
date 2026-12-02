@@ -1334,8 +1334,10 @@ class PageObject(DictionaryObject):
         # Combine /ProcSet sets, making sure there is a consistent order
         new_resources[NameObject(Resources.PROC_SET)] = ArrayObject(
             sorted(
-                set(_get_procedure_sets(original_resources)).union(
-                    _get_procedure_sets(page2_resources)
+                set(
+                    _get_procedure_sets(original_resources)
+                ).union(
+                    set(_get_procedure_sets(page2_resources))
                 )
             )
         )
