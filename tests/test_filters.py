@@ -175,7 +175,7 @@ def test_ascii85decode_with_overflow():
     )
 
     for i in inputs:
-        with pytest.raises(ValueError, match=r"^Non-Ascii85 digit found: "):
+        with pytest.raises(PdfStreamError, match=r"^Non-Ascii85 digit found: "):
             ASCII85Decode.decode(i)
 
 
@@ -200,6 +200,12 @@ def test_ascii85decode_five_zero_bytes():
 
     for expected, i in zip(exp_outputs, inputs, strict=True):
         assert ASCII85Decode.decode(i + "~>") == expected
+
+
+def test_ascii85decode_invalid_digit_raises_pdf_stream_error():
+    """ASCII85Decode raises the documented error type on invalid digits."""
+    with pytest.raises(PdfStreamError, match="Non-Ascii85 digit"):
+        ASCII85Decode.decode(b"!!!!!v")
 
 
 def test_ccittparameters():
@@ -674,13 +680,13 @@ def test_ascii85decode__invalid_end__recoverable(caplog):
 def test_ascii85decode__non_recoverable(caplog):
     # Without our custom handling, this would complain about the final `~>` being missing.
     data = "äöüß"
-    with pytest.raises(ValueError, match="Non-Ascii85 digit found: Ã"):
+    with pytest.raises(PdfStreamError, match="Non-Ascii85 digit found: Ã"):
         ASCII85Decode.decode(data)
     assert "Ignoring missing Ascii85 end marker." in caplog.text
     caplog.clear()
 
     data += "~>"
-    with pytest.raises(ValueError, match="Non-Ascii85 digit found: Ã"):
+    with pytest.raises(PdfStreamError, match="Non-Ascii85 digit found: Ã"):
         ASCII85Decode.decode(data)
     assert caplog.text == ""
 

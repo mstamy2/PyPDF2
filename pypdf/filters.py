@@ -570,10 +570,17 @@ class ASCII85Decode:
         try:
             return a85decode(data, adobe=True, ignorechars=WHITESPACES_AS_BYTES)
         except ValueError as error:
-            if error.args[0] == "Ascii85 encoded byte sequences must end with b'~>'":
-                logger_warning("Ignoring missing Ascii85 end marker.", source=__name__)
-                return a85decode(data, adobe=False, ignorechars=WHITESPACES_AS_BYTES)
-            raise
+            if error.args[0] != "Ascii85 encoded byte sequences must end with b'~>'":
+                raise PdfStreamError(
+                    f"Non-Ascii85 digit found: {error.args[0]}"
+                ) from error
+            logger_warning("Ignoring missing Ascii85 end marker.", source=__name__)
+        try:
+            return a85decode(data, adobe=False, ignorechars=WHITESPACES_AS_BYTES)
+        except ValueError as error:
+            raise PdfStreamError(
+                f"Non-Ascii85 digit found: {error.args[0]}"
+            ) from error
 
 
 class DCTDecode:
