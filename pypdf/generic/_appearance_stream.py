@@ -792,8 +792,9 @@ class TextStreamAppearance(BaseStreamAppearance):
 
         # Retrieve field text and selected values
         field_flags = field.get(FieldDictionaryAttributes.Ff, 0)
+        field_type = field.get(FieldDictionaryAttributes.FT, "/Tx")
         if (
-                field.get(FieldDictionaryAttributes.FT, "/Tx") == "/Ch" and
+                field_type == "/Ch" and
                 field_flags & FieldDictionaryAttributes.FfBits.Combo == 0
         ):
             text = "\n".join(annotation.get_inherited(FieldDictionaryAttributes.Opt, []))
@@ -803,6 +804,11 @@ class TextStreamAppearance(BaseStreamAppearance):
         else:  # /Tx
             text = field.get("/V", "")
             selection = []
+        if (
+            field_type == "/Tx"
+            and field_flags & FieldDictionaryAttributes.FfBits.Password
+        ):
+            text = "*" * len(str(text))
 
         # Derive font name, size and color from the default appearance. Also set
         # user-provided font name and font size in the default appearance, if given.

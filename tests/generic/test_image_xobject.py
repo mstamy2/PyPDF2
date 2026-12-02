@@ -14,6 +14,7 @@ from pypdf.errors import EmptyImageDataError, LimitReachedError, PdfReadError
 from pypdf.generic import (
     ArrayObject,
     BooleanObject,
+    ByteStringObject,
     DecodedStreamObject,
     DictionaryObject,
     EncodedStreamObject,
@@ -1292,6 +1293,44 @@ def test_handle_flate__indexed_device_n__too_long_lookup(caplog: pytest.LogCaptu
 
     assert image.size == (2, 1)
     assert caplog.messages == ["Invalid Lookup Table in dummy"]
+
+
+def test_handle_flate__indexed_hival_above_maximum__unsupported_base(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A truncated lookup for an unknown base is skipped with a warning.
+
+    This test is a regression test for issue #4532.
+    """
+    lookup = DecodedStreamObject()
+    lookup.set_data(b"\x00\xff")
+    color_space = ArrayObject([NameObject("/Indexed"), NameObject("/SomethingUnknown"), NumberObject(999), lookup])
+
+    image = _handle_flate(
+        size=(2, 1), data=b"\x00\x01", mode="P", color_space=color_space, colors=1, obj_as_text="dummy"
+    )[0]
+
+    assert image.mode == "RGB"
+    assert caplog.messages == [
+        "hival 999 of /Indexed color space exceeds the maximum of 255 in dummy. Ignoring additional lookup entries.",
+        "Cannot apply lookup for base /SomethingUnknown to image with mode P. Please share PDF with pypdf dev team",
+    ]
+
+
+def test_handle_flate__indexed_empty_lookup(caplog: pytest.LogCaptureFixture) -> None:
+    """An empty lookup is skipped with a warning instead of raising an error."""
+    color_space = ArrayObject(
+        [NameObject("/Indexed"), NameObject("/SomethingUnknown"), NumberObject(1), ByteStringObject(b"")]
+    )
+
+    image = _handle_flate(
+        size=(2, 1), data=b"\x00\x01", mode="P", color_space=color_space, colors=1, obj_as_text="dummy"
+    )[0]
+
+    assert image.mode == "RGB"
+    assert caplog.messages == [
+        "Cannot apply lookup for base /SomethingUnknown to image with mode P. Please share PDF with pypdf dev team",
+    ]
 
 
 @pytest.mark.parametrize(
