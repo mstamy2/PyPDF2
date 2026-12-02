@@ -966,7 +966,8 @@ def test_encryption_dictionary__invalid_key_length(encrypt_body, match):
 @pytest.mark.skipif(not HAS_AES, reason="No AES implementation")
 def test_crypt_filter_length_invalid_bits_rejected():
     """A bits-written crypt-filter /Length that is not a valid key size is
-    rejected cleanly, while 128 (bits) passes via the #4260 parse fix."""
+    rejected cleanly, while 128 (bits) passes via the #4260 parse fix.
+    """
     stream = _read_mutated_pdf(
         "r4-aes-user-password.pdf",
         [(b"/CFM /AESV2 /Length 16 ", b"/CFM /AESV2 /Length 200")],
