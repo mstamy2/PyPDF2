@@ -701,7 +701,13 @@ class DictionaryObject(dict[Any, Any], PdfObject):
             )
         # 9 = len(b"endstream")
         stream.seek(current_position + endstream_position + 9)
-        return read_value[: endstream_position - 1]
+        data = read_value[:endstream_position]
+        # The EOL in front of the marker delimits the data and does not belong to it.
+        if data.endswith(b"\r\n"):
+            return data[:-2]
+        if data.endswith((b"\n", b"\r")):
+            return data[:-1]
+        return data
 
     @staticmethod
     def read_from_stream(
