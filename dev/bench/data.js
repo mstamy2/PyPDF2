@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796312200386,
+  "lastUpdate": 1796312390989,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -183817,6 +183817,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.03893437719077701",
             "extra": "mean: 642.0393984000043 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "127579663+tony1233200@users.noreply.github.com",
+            "name": "tony1233200",
+            "username": "tony1233200"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c0cf9db06867533d0247a207988f4402d0a70a14",
+          "message": "BUG: Fix flatten-only mode resetting checkbox /V and /AS to /Off (#4537)\n\n* Fix flatten-only mode resetting checkbox /V and /AS to /Off\n\nIn PdfWriter.update_page_form_field_values(), the /Btn branch ran\nunconditionally and built NameObject(None) -> /None when flattening\nwith value=None, which is not an appearance state, so /V and /AS\nwere silently reset to /Off and a checked checkbox was flattened\nas unchecked. In flatten-only mode, keep the current state\n(/AS, falling back to /V) to select the appearance stream and do\nnot mutate /V or /AS.\n\nFixes #4526.\n\n* BUG: Keep current button state in flatten-only mode (review follow-up)",
+          "timestamp": "2026-12-03T16:34:55+01:00",
+          "tree_id": "5e7b30eaf3258f4182f84f6d60c92647b0f2c125",
+          "url": "https://github.com/py-pdf/pypdf/commit/c0cf9db06867533d0247a207988f4402d0a70a14"
+        },
+        "date": 1796312371153,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 22.427795920683295,
+            "unit": "iter/sec",
+            "range": "stddev: 0.005931768434226363",
+            "extra": "mean: 44.58752895454087 msec\nrounds: 22"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 28.855830656886187,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004583912235031739",
+            "extra": "mean: 34.655041190483246 msec\nrounds: 21"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.7909463065506648,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02022724092310479",
+            "extra": "mean: 1.2643083249999905 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 37.41950381605504,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007398915256240437",
+            "extra": "mean: 26.724031534884883 msec\nrounds: 43"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.3215932362643298,
+            "unit": "iter/sec",
+            "range": "stddev: 0.021641604123778975",
+            "extra": "mean: 3.1095181342000044 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.30518784328049,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004501068718140656",
+            "extra": "mean: 766.17324099999 msec\nrounds: 5"
           }
         ]
       }
