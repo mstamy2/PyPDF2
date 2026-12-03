@@ -30,7 +30,7 @@
 import os
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from io import BytesIO, UnsupportedOperation
 from operator import itemgetter
 from pathlib import Path
@@ -38,9 +38,6 @@ from types import TracebackType
 from typing import (
     TYPE_CHECKING,
     Any,
-    Callable,
-    Optional,
-    Union,
     cast,
 )
 
@@ -49,13 +46,14 @@ if sys.version_info >= (3, 11):
 else:
     from typing_extensions import Self
 
-from ._configuration import apply_legacy_configuration
+from ._configuration import apply_legacy_configuration, get_configuration
 from ._doc_common import PdfDocCommon, convert_to_int
 from ._encryption import Encryption, PasswordType
 from ._utils import (
     WHITESPACES_AS_BYTES,
     StrByteType,
     StreamType,
+    get_stream_data,
     get_stream_size,
     logger_warning,
     read_non_whitespace,
@@ -64,7 +62,7 @@ from ._utils import (
     skip_over_comment,
     skip_over_whitespace,
 )
-from .constants import TrailerKeys as TK
+from .constants import TrailerKeys
 from .errors import (
     EmptyFileError,
     FileNotDecryptedError,
@@ -115,6 +113,11 @@ class PdfReader(PdfDocCommon):
         root_object_recovery_limit: The maximum number of objects to query
             for recovering the Root object in non-strict mode. To disable
             this security measure, pass ``None``.
+        xref_stream_maximum_entries: The maximum number of entries which are
+            allowed inside a stream-based cross-reference stream.
+        xref_rebuild_maximum_entries: The maximum number of objects discovered
+            while rebuilding a broken cross-reference table, including object
+            stream members.
 
     """
 
@@ -123,17 +126,19 @@ class PdfReader(PdfDocCommon):
 
     def __init__(
         self,
-        stream: Union[StrByteType, Path],
+        stream: StrByteType | Path,
         strict: bool = False,
-        password: Union[str, bytes, None] = None,
+        password: str | bytes | None = None,
         *,
-        root_object_recovery_limit: Optional[int] = 10_000,
+        root_object_recovery_limit: int | None = 10_000,
+        xref_stream_maximum_entries: int = 2_000_000,
+        xref_rebuild_maximum_entries: int = 2_000_000,
     ) -> None:
         self.strict = strict
-        self.flattened_pages: Optional[list[PageObject]] = None
+        self.flattened_pages: list[PageObject] | None = None
 
         #: Storage of parsed PDF objects.
-        self.resolved_objects: dict[tuple[Any, Any], Optional[PdfObject]] = {}
+        self.resolved_objects: dict[tuple[Any, Any], PdfObject | None] = {}
 
         self._startxref: int = 0
         self.xref_index = 0
@@ -146,27 +151,30 @@ class PdfReader(PdfDocCommon):
         self._root_object_recovery_limit = (
             root_object_recovery_limit if isinstance(root_object_recovery_limit, int) else sys.maxsize
         )
+        self._xref_stream_maximum_entries = xref_stream_maximum_entries
+        self._xref_stream_entry_count = 0
+        self._xref_rebuild_maximum_entries = xref_rebuild_maximum_entries
         apply_legacy_configuration()
 
         # Map page indirect_reference number to page number
-        self._page_id2num: Optional[dict[Any, Any]] = None
+        self._page_id2num: dict[Any, Any] | None = None
 
-        self._validated_root: Optional[DictionaryObject] = None
+        self._validated_root: DictionaryObject | None = None
 
         self._initialize_stream(stream)
         self._known_objects: set[tuple[int, int]] = set()
 
         self._override_encryption = False
-        self._encryption: Optional[Encryption] = None
+        self._encryption: Encryption | None = None
         if self.is_encrypted:
             self._handle_encryption(password)
         elif password is not None:
             raise PdfReadError("Not an encrypted file")
 
-        self._named_destinations_cache: Optional[dict[str, Destination]] = None
+        self._named_destinations_cache: dict[str, Destination] | None = None
         self._object_stream_resolution_stack: list[int] = []
 
-    def _initialize_stream(self, stream: Union[StrByteType, Path]) -> None:
+    def _initialize_stream(self, stream: StrByteType | Path) -> None:
         if hasattr(stream, "mode") and "b" not in stream.mode:
             logger_warning(
                 "PdfReader stream/file object is not in binary mode. "
@@ -181,12 +189,12 @@ class PdfReader(PdfDocCommon):
         self.read(stream)
         self.stream = stream
 
-    def _handle_encryption(self, password: Optional[Union[str, bytes]]) -> None:
+    def _handle_encryption(self, password: str | bytes | None) -> None:
         self._override_encryption = True
         # Some documents may not have a /ID, use two empty
         # byte strings instead. Solves
         # https://github.com/py-pdf/pypdf/issues/608
-        id_entry = self.trailer.get(TK.ID, NullObject()).get_object()
+        id_entry = self.trailer.get(TrailerKeys.ID, NullObject()).get_object()
         id1_entry = b""
         if isinstance(id_entry, ArrayObject) and id_entry:
             first_id_entry = id_entry[0].get_object()
@@ -196,7 +204,7 @@ class PdfReader(PdfDocCommon):
                 logger_warning("Ignoring non-string first /ID entry of the trailer", source=__name__)
         elif not isinstance(id_entry, NullObject):
             logger_warning("Ignoring malformed /ID entry of the trailer", source=__name__)
-        encrypt_entry = self.trailer[TK.ENCRYPT]
+        encrypt_entry = self.trailer[TrailerKeys.ENCRYPT]
         if not isinstance(encrypt_entry, DictionaryObject):
             raise PdfReadError("/Encrypt entry of the trailer is not a dictionary")
         self._encryption = Encryption.read(encrypt_entry, id1_entry)
@@ -216,9 +224,9 @@ class PdfReader(PdfDocCommon):
 
     def __exit__(
         self,
-        exc_type: Optional[type[BaseException]],
-        exc_val: Optional[BaseException],
-        exc_tb: Optional[TracebackType],
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
     ) -> None:
         self.close()
 
@@ -238,7 +246,7 @@ class PdfReader(PdfDocCommon):
         """Provide access to "/Root". Standardized with PdfWriter."""
         if self._validated_root:
             return self._validated_root
-        root = self.trailer.get(TK.ROOT, NullObject()).get_object()
+        root = self.trailer.get(TrailerKeys.ROOT, NullObject()).get_object()
         root_dictionary: DictionaryObject
         if isinstance(root, DictionaryObject):
             root_dictionary = root
@@ -255,11 +263,18 @@ class PdfReader(PdfDocCommon):
         if self._validated_root is None:
             logger_warning('Searching object with "/Catalog" key', source=__name__)
             number_of_objects = cast(int, self.trailer.get("/Size", 0))
+            if not isinstance(number_of_objects, int):
+                # the trailer may be corrupted and carry a non-integer /Size;
+                # treat it like a missing one and fail with the regular
+                # PdfReadError for an unrecoverable root
+                number_of_objects = 0
             for i in range(number_of_objects):
                 if i >= self._root_object_recovery_limit:
                     raise LimitReachedError("Maximum Root object recovery limit reached.")
                 try:
                     obj = self.get_object(i + 1)
+                except MemoryError:  # pragma: no cover  # TODO: BLE001
+                    raise
                 except Exception:  # to be sure to capture all errors
                     obj = None
                 if isinstance(obj, DictionaryObject) and obj.get("/Type") == "/Catalog":
@@ -283,7 +298,7 @@ class PdfReader(PdfDocCommon):
         return self._validated_root
 
     @property
-    def _info(self) -> Optional[DictionaryObject]:
+    def _info(self) -> DictionaryObject | None:
         """
         Provide access to "/Info". Standardized with PdfWriter.
 
@@ -291,7 +306,7 @@ class PdfReader(PdfDocCommon):
             /Info Dictionary; None if the entry does not exist
 
         """
-        info = self.trailer.get(TK.INFO, None)
+        info = self.trailer.get(TrailerKeys.INFO, None)
         if is_null_or_none(info):
             return None
         assert info is not None, "mypy"
@@ -303,19 +318,27 @@ class PdfReader(PdfDocCommon):
         return info
 
     @property
-    def _ID(self) -> Optional[ArrayObject]:
+    def _file_identifiers(self) -> ArrayObject | None:
         """
         Provide access to "/ID". Standardized with PdfWriter.
 
         Returns:
             /ID array; None if the entry does not exist
 
+        Raises:
+            PdfReadError: If the entry exists but is not an array.
+
         """
-        file_identifiers = self.trailer.get(TK.ID, None)
+        file_identifiers = self.trailer.get(TrailerKeys.ID, None)
         if is_null_or_none(file_identifiers):
             return None
         assert file_identifiers is not None, "mypy"
-        return cast(ArrayObject, file_identifiers.get_object())
+        file_identifiers = file_identifiers.get_object()
+        if not isinstance(file_identifiers, ArrayObject):
+            raise PdfReadError(
+                "Trailer /ID entry does not point to an array"
+            )
+        return file_identifiers
 
     @property
     def pdf_header(self) -> str:
@@ -324,9 +347,9 @@ class PdfReader(PdfDocCommon):
 
         This is typically something like ``'%PDF-1.6'`` and can be used to
         detect if the file is actually a PDF file and which version it is.
+
+        Returns a str and not bytes, see issue #4275.
         """
-        # TODO: Make this return a bytes object for consistency
-        #       but that needs a deprecation
         loc = self.stream.tell()
         self.stream.seek(0, 0)
         pdf_file_version = self.stream.read(8).decode("utf-8", "backslashreplace")
@@ -334,21 +357,21 @@ class PdfReader(PdfDocCommon):
         return pdf_file_version
 
     @property
-    def xmp_metadata(self) -> Optional[XmpInformation]:
+    def xmp_metadata(self) -> XmpInformation | None:
         """XMP (Extensible Metadata Platform) data."""
         try:
             # The document-level metadata stream is exempt from encryption
             # only if /EncryptMetadata is false (ISO 32000-2, Table 21).
             self._override_encryption = (
-                self._encryption is not None and not self._encryption.EncryptMetadata
+                self._encryption is not None and not self._encryption.encrypt_metadata
             )
             return cast(XmpInformation, self.root_object.xmp_metadata)
         finally:
             self._override_encryption = False
 
     def _get_page_number_by_indirect(
-        self, indirect_reference: Union[int, NullObject, IndirectObject, None]
-    ) -> Optional[int]:
+        self, indirect_reference: int | NullObject | IndirectObject | None
+    ) -> int | None:
         """
         Retrieve the page number from an indirect reference.
 
@@ -360,8 +383,13 @@ class PdfReader(PdfDocCommon):
 
         """
         if self._page_id2num is None:
+            # Skip direct objects in the page tree (malformed documents whose
+            # /Kids holds pages written inline instead of as indirect objects):
+            # they cannot be addressed by indirect reference anyway.
             self._page_id2num = {
-                x.indirect_reference.idnum: i for i, x in enumerate(self.pages)  # type: ignore[union-attr]
+                x.indirect_reference.idnum: i
+                for i, x in enumerate(self.pages)
+                if x.indirect_reference is not None
             }
 
         if is_null_or_none(indirect_reference):
@@ -372,7 +400,14 @@ class PdfReader(PdfDocCommon):
         else:
             idnum = indirect_reference.idnum
         assert self._page_id2num is not None, "hint for mypy"
-        return self._page_id2num.get(idnum, None)
+        number: int | None = self._page_id2num.get(idnum, None)
+        if number is not None and not (
+            number < len(self.pages) and getattr(self.pages[number].indirect_reference, "idnum", None) == idnum
+        ):
+            # The pages changed since the map was built, for example by remove_page().
+            self._page_id2num = None
+            return self._get_page_number_by_indirect(indirect_reference)
+        return number
 
     def _get_object_from_stream(
         self, indirect_reference: IndirectObject
@@ -390,9 +425,26 @@ class PdfReader(PdfDocCommon):
             # indirect reference to object in object stream
             # read the entire object stream into memory
             stmnum, _idx = self.xref_objStm[indirect_reference.idnum]
-            obj_stm: EncodedStreamObject = IndirectObject(stmnum, 0, self).get_object()  # type: ignore[assignment]
-            # This is an xref to a stream, so its type better be a stream
-            assert cast(str, obj_stm["/Type"]) == "/ObjStm"
+            obj_stm = IndirectObject(stmnum, 0, self).get_object()
+            # This is an xref to a stream, so its type better be a stream.
+            # A missing or wrongly typed object stream (e.g. in a truncated
+            # file) is ignored in non-strict mode.
+            if not isinstance(obj_stm, StreamObject) or obj_stm.get("/Type") != "/ObjStm":
+                if self.strict:
+                    raise PdfReadError(
+                        f"Object stream {stmnum} referenced by object {obj_id} "
+                        "is missing or is not an object stream."
+                    )
+                logger_warning(
+                    (
+                        "Object stream %(stmnum)d referenced by object %(obj_id)d "
+                        "is missing or is not an object stream; ignoring it."
+                    ),
+                    source=__name__,
+                    stmnum=stmnum,
+                    obj_id=obj_id,
+                )
+                return NullObject()
             # Parse ALL objects in this stream in one pass and cache them.
             # This avoids O(N²) behavior when many objects from the same stream
             # are resolved individually (each call would re-parse the header).
@@ -409,7 +461,7 @@ class PdfReader(PdfDocCommon):
             n = int(n_value)
             first_offset = int(first_value)
 
-            stream_length = stream_data.getbuffer().nbytes
+            stream_length = get_stream_size(stream_data)
             if n < 0 or not 0 <= first_offset <= stream_length:
                 # A negative /N, or a /First outside the stream, cannot
                 # describe a valid object stream; treating it as empty
@@ -433,7 +485,7 @@ class PdfReader(PdfDocCommon):
             # ObjStm header format: "objnum offset objnum offset ..."
             # smallest possible entry: "0 0" = 3 bytes (1 digit + 1 space + 1 digit)
             # using // 4 would reject a valid 3-byte single entry (3 // 4 = 0)
-            max_n = stream_data.getbuffer().nbytes // 3
+            max_n = stream_length // 3
             stream_data.seek(0)
             if n > max_n:
                 if self.strict:
@@ -452,6 +504,7 @@ class PdfReader(PdfDocCommon):
 
             # Phase 1: Read the index (objnum, offset) pairs from the header.
             obj_index: list[tuple[int, int]] = []
+            last_offset: int = -1
             for _i in range(n):
                 read_non_whitespace(stream_data)
                 stream_data.seek(-1, 1)
@@ -482,7 +535,11 @@ class PdfReader(PdfDocCommon):
                         stmnum=stmnum,
                     )
                     continue
-                obj_index.append((int(objnum), int(offset)))
+                int_offset = int(offset)
+                if int_offset <= last_offset:
+                    raise PdfReadError(f"Invalid offset {offset} in object stream {stmnum}.")
+                last_offset = int_offset
+                obj_index.append((int(objnum), int_offset))
 
             # Phase 2: Parse each object and cache it.
             target_obj: PdfObject = NullObject()
@@ -540,15 +597,21 @@ class PdfReader(PdfDocCommon):
             self._object_stream_resolution_stack.pop()
 
     def get_object(
-        self, indirect_reference: Union[int, IndirectObject]
-    ) -> Optional[PdfObject]:
+        self, indirect_reference: int | IndirectObject
+    ) -> PdfObject | None:
         if isinstance(indirect_reference, int):
             indirect_reference = IndirectObject(indirect_reference, 0, self)
+
         retval = self.cache_get_indirect_object(
             indirect_reference.generation, indirect_reference.idnum
         )
-        if retval is not None:
+        key = (
+            indirect_reference.generation,
+            indirect_reference.idnum,
+        )
+        if key in self.resolved_objects:
             return retval
+
         if (
             indirect_reference.generation == 0
             and indirect_reference.idnum in self.xref_objStm
@@ -571,14 +634,10 @@ class PdfReader(PdfDocCommon):
                     or generation != indirect_reference.generation
                 ):
                     raise PdfReadError("Not matching, we parse the file for it")
+            except MemoryError:  # pragma: no cover  # TODO: BLE001
+                raise
             except Exception:
-                if hasattr(self.stream, "getbuffer"):
-                    buf = bytes(self.stream.getbuffer())
-                else:
-                    p = self.stream.tell()
-                    self.stream.seek(0, 0)
-                    buf = self.stream.read(-1)
-                    self.stream.seek(p, 0)
+                buf = get_stream_data(self.stream)
                 m = re.search(
                     rf"\s{indirect_reference.idnum}\s+{indirect_reference.generation}\s+obj".encode(),
                     buf,
@@ -634,13 +693,7 @@ class PdfReader(PdfDocCommon):
                     strict=self.strict,
                 )
         else:
-            if hasattr(self.stream, "getbuffer"):
-                buf = bytes(self.stream.getbuffer())
-            else:
-                p = self.stream.tell()
-                self.stream.seek(0, 0)
-                buf = self.stream.read(-1)
-                self.stream.seek(p, 0)
+            buf = get_stream_data(self.stream)
             m = re.search(
                 rf"\s{indirect_reference.idnum}\s+{indirect_reference.generation}\s+obj".encode(),
                 buf,
@@ -733,15 +786,15 @@ class PdfReader(PdfDocCommon):
 
     def cache_get_indirect_object(
         self, generation: int, idnum: int
-    ) -> Optional[PdfObject]:
+    ) -> PdfObject | None:
         try:
             return self.resolved_objects.get((generation, idnum))
         except RecursionError as exception:  # pragma: no cover
             raise PdfReadError("Maximum recursion depth reached.") from exception  # pragma: no cover
 
     def cache_indirect_object(
-        self, generation: int, idnum: int, obj: Optional[PdfObject]
-    ) -> Optional[PdfObject]:
+        self, generation: int, idnum: int, obj: PdfObject | None
+    ) -> PdfObject | None:
         if (generation, idnum) in self.resolved_objects:
             msg = "Overwriting cache for %(generation)d %(idnum)d"
             values = {"generation": generation, "idnum": idnum}
@@ -1007,7 +1060,7 @@ class PdfReader(PdfDocCommon):
             The bytes offset of the recovered ``startxref``.
 
         """
-        offset: Optional[int] = None
+        offset: int | None = None
         for _ in range(cls._MAX_STARTXREF_RECOVERY_LINES):
             if stream.tell() <= 0:
                 break
@@ -1043,7 +1096,7 @@ class PdfReader(PdfDocCommon):
             cache[object_number] = (object_start, generation_number)
         return cache
 
-    def _read_standard_xref_table__handle_size(self, stream: StreamType) -> Optional[int]:
+    def _read_standard_xref_table__handle_size(self, stream: StreamType) -> int | None:
         size = cast(int, read_object(stream, self))
         if not isinstance(size, int):
             logger_warning(
@@ -1067,9 +1120,26 @@ class PdfReader(PdfDocCommon):
         read_non_whitespace(stream)
         stream.seek(-1, 1)
         first_time = True  # check if the first time looking at the xref table
-        recovery_cache: Optional[dict[int, tuple[int, int]]] = None
+        recovery_cache: dict[int, tuple[int, int]] | None = None
+        previous_position: int | None = None
         while True:
             num = cast(int, read_object(stream, self))
+            if not isinstance(num, int):
+                if self.strict:
+                    raise PdfReadError(
+                        f"Invalid xref subsection header: expected an object number, got {num!r}"
+                    )
+                logger_warning(
+                    (
+                        "Invalid xref subsection header: expected an object number, "
+                        "got %(num)s. Rebuilding xref table."
+                    ),
+                    source=__name__,
+                    num=num,
+                )
+                self._rebuild_xref_table(stream)
+                stream.read()
+                return
             if first_time and num != 0:
                 self.xref_index = num
                 if self.strict:
@@ -1119,16 +1189,11 @@ class PdfReader(PdfDocCommon):
                     entry_type_b = line[17:18]
 
                     offset, generation = int(offset_b), int(generation_b)
+                except MemoryError:  # pragma: no cover  # TODO: BLE001
+                    raise
                 except Exception:
-                    if hasattr(stream, "getbuffer"):
-                        buf = bytes(stream.getbuffer())
-                    else:
-                        p = stream.tell()
-                        stream.seek(0, 0)
-                        buf = stream.read(-1)
-                        stream.seek(p)
-
                     if recovery_cache is None:
+                        buf = get_stream_data(stream)
                         recovery_cache = self._load_recovery_cache(buf)
 
                     if num not in recovery_cache:
@@ -1163,10 +1228,14 @@ class PdfReader(PdfDocCommon):
                         self.xref[generation][num] = offset
                     try:
                         self.xref_free_entry[generation][num] = entry_type_b == b"f"
+                    except MemoryError:  # pragma: no cover  # TODO: BLE001
+                        raise
                     except Exception:
                         pass
                     try:
                         self.xref_free_entry[65535][num] = entry_type_b == b"f"
+                    except MemoryError:  # pragma: no cover  # TODO: BLE001
+                        raise
                     except Exception:
                         pass
                 cnt += 1
@@ -1183,19 +1252,28 @@ class PdfReader(PdfDocCommon):
                 stream.seek(-1, 1)
             stream.seek(-1, 1)
             trailer_tag = stream.read(7)
-            if trailer_tag != b"trailer":
-                # more xrefs!
-                stream.seek(-7, 1)
-            else:
+            if trailer_tag == b"trailer":
                 break
 
+            # More xrefs should move the parser to another section.
+            stream.seek(-7, 1)
+
+            # Detect a repeated read at the same position.
+            rewound_position = stream.tell()
+            if rewound_position == previous_position:
+                raise PdfReadError(
+                    f"Xref parsing stuck at position {rewound_position}: {trailer_tag!r}"
+                )
+            previous_position = rewound_position
+
     def _read_xref_tables_and_trailers(
-        self, stream: StreamType, startxref: Optional[int], xref_issue_nr: int
+        self, stream: StreamType, startxref: int | None, xref_issue_nr: int
     ) -> None:
         """Read the cross-reference tables and trailers in the PDF stream."""
         self.xref = {}
         self.xref_free_entry = {}
         self.xref_objStm = {}
+        self._xref_stream_entry_count = 0
         self.trailer = DictionaryObject()
         visited_xref_offsets: set[int] = set()
         while startxref is not None:
@@ -1219,13 +1297,15 @@ class PdfReader(PdfDocCommon):
                 try:
                     self._rebuild_xref_table(stream)
                     break
+                except MemoryError:  # pragma: no cover  # TODO: BLE001
+                    raise
                 except Exception:
                     xref_issue_nr = 0
             elif x.isdigit():
                 try:
                     xrefstream = self._read_pdf15_xref_stream(stream)
                 except Exception as exception:  # pragma: no cover
-                    if TK.ROOT in self.trailer:
+                    if TrailerKeys.ROOT in self.trailer:
                         logger_warning(
                             "Previous trailer cannot be read: %(args)s",
                             source=__name__,
@@ -1233,7 +1313,7 @@ class PdfReader(PdfDocCommon):
                         )
                         break
                     raise PdfReadError(f"Trailer cannot be read: {exception!s}") from exception  # pragma: no cover
-                self._process_xref_stream(xrefstream)
+                self._process_xref_stream(xrefstream, stream)
                 if "/Prev" in xrefstream:
                     startxref = cast(int, xrefstream["/Prev"])
                 else:
@@ -1243,20 +1323,22 @@ class PdfReader(PdfDocCommon):
 
     # The trailer keys a PDF 1.5+ cross-reference stream carries in place of a
     # `trailer` keyword (PDF 2.0 specification, table 17).
-    _XREF_STREAM_TRAILER_KEYS = (TK.ROOT, TK.ENCRYPT, TK.INFO, TK.ID, TK.SIZE)
+    _XREF_STREAM_TRAILER_KEYS = (
+        TrailerKeys.ROOT, TrailerKeys.ENCRYPT, TrailerKeys.INFO, TrailerKeys.ID, TrailerKeys.SIZE
+    )
 
-    def _process_xref_stream(self, xrefstream: DictionaryObject) -> None:
+    def _process_xref_stream(self, xrefstream: DictionaryObject, stream: StreamType) -> None:
         """Process and handle the xref stream."""
         for key in self._XREF_STREAM_TRAILER_KEYS:
             if key in xrefstream and key not in self.trailer:
                 self.trailer[NameObject(key)] = xrefstream.raw_get(key)
         if "/XRefStm" in xrefstream:
-            p = self.stream.tell()
-            self.stream.seek(cast(int, xrefstream["/XRefStm"]) + 1, 0)
-            self._read_pdf15_xref_stream(self.stream)
-            self.stream.seek(p, 0)
+            p = stream.tell()
+            stream.seek(cast(int, xrefstream["/XRefStm"]) + 1, 0)
+            self._read_pdf15_xref_stream(stream)
+            stream.seek(p, 0)
 
-    def _read_xref(self, stream: StreamType) -> Optional[int]:
+    def _read_xref(self, stream: StreamType) -> int | None:
         self._read_standard_xref_table(stream)
         if stream.read(1) == b"":
             return None
@@ -1272,6 +1354,11 @@ class PdfReader(PdfDocCommon):
             stream.seek(cast(int, new_trailer["/XRefStm"]) + 1, 0)
             try:
                 self._read_pdf15_xref_stream(stream)
+            except MemoryError:  # pragma: no cover  # TODO: BLE001
+                raise
+            except LimitReachedError:
+                # Do not continue on reaching the resource limits.
+                raise
             except Exception:
                 logger_warning(
                     "XRef object at %(xref_stm)d can not be read, some object may be missing",
@@ -1285,7 +1372,7 @@ class PdfReader(PdfDocCommon):
 
     def _read_xref_other_error(
         self, stream: StreamType, startxref: int
-    ) -> Optional[int]:
+    ) -> int | None:
         # some PDFs have /Prev=0 in the trailer, instead of no /Prev
         if startxref == 0:
             if self.strict:
@@ -1349,6 +1436,16 @@ class PdfReader(PdfDocCommon):
             # `index_pairs` has the format `[start0, count0, start1, count1, ...]`
             # Only modify the counts here, but keep the start values.
             if index % 2 == 1:
+                if pair_value_int < 0:
+                    if self.strict:
+                        raise PdfStreamError(f"Negative XRef count {pair_value_int}.")
+                    logger_warning(
+                        "Negative XRef count %(count)d, using 0.",
+                        source=__name__,
+                        count=pair_value_int,
+                    )
+                    pair_value_int = 0
+
                 if total + pair_value_int > max_entries:
                     if self.strict:
                         raise LimitReachedError(
@@ -1393,9 +1490,19 @@ class PdfReader(PdfDocCommon):
             index_pairs=index_pairs, entry_sizes=entry_sizes, xref_stream=xref_stream
         )
 
-        stream_data = BytesIO(xref_stream.get_data())
+        self._xref_stream_entry_count += sum(index_pairs[1::2])
+        if self._xref_stream_entry_count > self._xref_stream_maximum_entries:
+            raise LimitReachedError(
+                f"Maximum XRef stream entry limit reached: "
+                f"{self._xref_stream_entry_count} > {self._xref_stream_maximum_entries}."
+            )
 
-        def get_entry(i: int) -> Union[int, tuple[int, ...]]:
+        stream_data = BytesIO(xref_stream.get_data())
+        # Do not keep the decoded data cached, as the stream remains in resolved_objects.
+        if isinstance(xref_stream, EncodedStreamObject):
+            xref_stream.decoded_self = None
+
+        def get_entry(i: int) -> int | tuple[int, ...]:
             # Reads the correct number of bytes for each entry. See the
             # discussion of the W parameter in PDF spec table 17.
             if entry_sizes[i] > 0:
@@ -1408,7 +1515,7 @@ class PdfReader(PdfDocCommon):
                 return 1  # First value defaults to 1
             return 0
 
-        def used_before(num: int, generation: Union[int, tuple[int, ...]]) -> bool:
+        def used_before(num: int, generation: int | tuple[int, ...]) -> bool:
             # We move backwards through the xrefs, don't replace any.
             return num in self.xref.get(generation, []) or num in self.xref_objStm  # type: ignore[arg-type]
 
@@ -1484,7 +1591,12 @@ class PdfReader(PdfDocCommon):
             object_start = index_before_space + 1
 
             # Validate
-            if object_start < object_end and generation_start < generation_end:
+            if (
+                object_start < object_end
+                and object_end - object_start <= IndirectObject._MAXIMUM_PART_LENGTH
+                and generation_start < generation_end
+                and generation_end - generation_start <= IndirectObject._MAXIMUM_PART_LENGTH
+            ):
                 object_number = int(data[object_start:object_end])
                 generation_number = int(data[generation_start:generation_end])
 
@@ -1513,12 +1625,31 @@ class PdfReader(PdfDocCommon):
 
             index += 7  # len(b"trailer")
 
+    def _ensure_xref_rebuild_entry_limit(self, entry_count: int) -> None:
+        if entry_count > self._xref_rebuild_maximum_entries:
+            raise LimitReachedError(
+                f"Maximum xref rebuild entry limit exceeded: "
+                f"{entry_count} > {self._xref_rebuild_maximum_entries}."
+            )
+
     def _rebuild_xref_table(self, stream: StreamType) -> None:
         self.xref = {}
+        # Rebuild loads the whole file into memory; reuse the shared stream
+        # length budget instead of introducing a separate configuration knob.
+        input_length = get_stream_size(stream)
+        maximum_input_length = get_configuration().maximum_declared_stream_length
+        if input_length > maximum_input_length:
+            raise LimitReachedError(
+                f"Maximum xref rebuild input length exceeded: "
+                f"{input_length} > {maximum_input_length}."
+            )
         stream.seek(0, 0)
         stream_data = stream.read(-1)
 
+        entry_count = 0
         for object_number, generation_number, object_start in self._find_pdf_objects(stream_data):
+            entry_count += 1
+            self._ensure_xref_rebuild_entry_limit(entry_count)
             if generation_number not in self.xref:
                 self.xref[generation_number] = {}
             self.xref[generation_number][object_number] = object_start
@@ -1565,6 +1696,9 @@ class PdfReader(PdfDocCommon):
                         inner_offset = int(current)
                         self.xref_objStm[inner_object_number] = (object_number, inner_offset)
                         actual_count += 1
+                        # Compressed members also consume the rebuild entry budget.
+                        entry_count += 1
+                        self._ensure_xref_rebuild_entry_limit(entry_count)
                     expected_count = cast(int, obj["/N"])
                     if actual_count != expected_count:  # pragma: no cover
                         logger_warning(  # pragma: no cover
@@ -1583,6 +1717,8 @@ class PdfReader(PdfDocCommon):
                     # Do not let the broad recovery below bypass the token-length limit
                     # when strict parsing is enabled.
                     raise
+                except MemoryError:  # pragma: no cover  # TODO: BLE001
+                    raise
                 except Exception:  # could be multiple causes
                     pass
 
@@ -1599,8 +1735,8 @@ class PdfReader(PdfDocCommon):
     def _read_xref_subsections(
         self,
         idx_pairs: list[int],
-        get_entry: Callable[[int], Union[int, tuple[int, ...]]],
-        used_before: Callable[[int, Union[int, tuple[int, ...]]], bool],
+        get_entry: Callable[[int], int | tuple[int, ...]],
+        used_before: Callable[[int, int | tuple[int, ...]], bool],
     ) -> None:
         """Read and process the subsections of the xref."""
         for start, size in self._pairs(idx_pairs):
@@ -1638,7 +1774,7 @@ class PdfReader(PdfDocCommon):
             yield array[i], array[i + 1]
             i += 2
 
-    def decrypt(self, password: Union[str, bytes]) -> PasswordType:
+    def decrypt(self, password: str | bytes) -> PasswordType:
         """
         When using an encrypted / secured PDF file with the PDF Standard
         encryption handler, this function will allow the file to be decrypted.
@@ -1671,9 +1807,9 @@ class PdfReader(PdfDocCommon):
         Note that this property, if true, will remain true even after the
         :meth:`decrypt()<pypdf.PdfReader.decrypt>` method is called.
         """
-        return TK.ENCRYPT in self.trailer
+        return TrailerKeys.ENCRYPT in self.trailer
 
-    def add_form_topname(self, name: str) -> Optional[DictionaryObject]:
+    def add_form_topname(self, name: str) -> DictionaryObject | None:
         """
         Add a top level form that groups all form fields below it.
 
@@ -1720,7 +1856,7 @@ class PdfReader(PdfDocCommon):
             obj[NameObject("/Parent")] = interim.indirect_reference
         return interim
 
-    def rename_form_topname(self, name: str) -> Optional[DictionaryObject]:
+    def rename_form_topname(self, name: str) -> DictionaryObject | None:
         """
         Rename top level form field that all form fields below it.
 
@@ -1748,50 +1884,15 @@ class PdfReader(PdfDocCommon):
         interim[NameObject("/T")] = TextStringObject(name)
         return interim
 
-    def _repr_mimebundle_(
-        self,
-        include: Union[Iterable[str], None] = None,
-        exclude: Union[Iterable[str], None] = None,
-    ) -> dict[str, Any]:
-        """
-        Integration into Jupyter Notebooks.
-
-        This method returns a dictionary that maps a mime-type to its
-        representation.
-
-        .. seealso::
-
-            https://ipython.readthedocs.io/en/stable/config/integrating.html
-        """
+    def _get_pdf_bytes(self) -> bytes:
+        """Return the bytes of the stream the document was read from."""
         self.stream.seek(0)
-        pdf_data = self.stream.read()
-        data = {
-            "application/pdf": pdf_data,
-        }
+        return self.stream.read()
 
-        if include is not None:
-            # Filter representations based on include list
-            data = {k: v for k, v in data.items() if k in include}
-
-        if exclude is not None:
-            # Remove representations based on exclude list
-            data = {k: v for k, v in data.items() if k not in exclude}
-
-        return data
-
-    def _get_named_destinations(
-        self,
-        *,
-        tree: Optional[DictionaryObject] = None,
-        retval: Optional[dict[str, Destination]] = None,
-        visited: Optional[set[int]] = None,
-    ) -> dict[str, Destination]:
+    def _get_named_destinations(self) -> dict[str, Destination]:
         """Override from PdfDocCommon. In the reader we can assume this is
         static, but not in the writer.
         """
-        if tree or retval:
-            return super()._get_named_destinations(tree=tree, retval=retval, visited=visited)
-
         if self._named_destinations_cache is None:
             self._named_destinations_cache = super()._get_named_destinations()
         return self._named_destinations_cache

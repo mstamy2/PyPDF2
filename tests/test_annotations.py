@@ -196,7 +196,7 @@ def test_polygon(pdf_file_path):
     writer = PdfWriter()
     writer.add_page(page)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^A polygon needs at least 1 vertex with two coordinates$"):
         Polygon(
             vertices=[],
         )
@@ -355,7 +355,13 @@ def test_link(pdf_file_path):
 
     # Act
     # Part 1: Too many args
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"^Either 'url' or 'target_page_index' have to be provided\. "
+            r"url='https://martin-thoma\.com/', target_page_index=3$"
+        ),
+    ):
         Link(
             rect=(50, 550, 200, 650),
             url="https://martin-thoma.com/",
@@ -363,7 +369,10 @@ def test_link(pdf_file_path):
         )
 
     # Part 2: Too few args
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=r"^Either 'url' or 'target_page_index' have to be provided\. Both were None\.$",
+    ):
         Link(
             rect=(50, 550, 200, 650),
         )
@@ -500,7 +509,7 @@ def test_popup(caplog):
     Popup(
         rect=(50, 550, 200, 650),
         open=True,
-        parent=True,  # broken parameter  # type: ignore
+        parent=True,  # broken parameter  # type: ignore[arg-type]
     )
     assert "Unregistered Parent object : No Parent field set" in caplog.text
 
@@ -610,9 +619,9 @@ def test_markup_annotation_in_reply_to_custom_name():
 
 
 def test_markup_annotation_in_reply_to_unregistered():
-    """Test that an unregistered parent raises ValueError."""
+    """Test that an unregistered parent raises NotImplementedError."""
     unregistered = Text(text="Not added to writer", rect=(0, 0, 100, 100))
-    with pytest.raises(ValueError, match="in_reply_to must be a registered annotation"):
+    with pytest.raises(TypeError, match="in_reply_to must be a registered annotation"):
         Text(
             text="Reply",
             rect=(0, 0, 100, 100),
@@ -664,3 +673,57 @@ def test_outline_action_without_d_strict(pdf_file_path):
     with pytest.raises(PdfReadError) as e:
         assert len(reader.outline) == 2
     assert "Outline Action Missing /D" in str(e)
+
+
+@pytest.mark.parametrize(("border_color", "expected"), [("000000", [0, 0, 0]), ("ff0000", [1, 0, 0]), (None, None)])
+def test_rectangle__border_color(border_color, expected):
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    annotation = Rectangle(rect=(10, 10, 90, 90), border_color=border_color, interior_color="00ff00")
+    writer.add_annotation(0, annotation)
+    output = BytesIO()
+    writer.write(output)
+    result = PdfReader(output).pages[0].annotations[0].get_object()
+    assert result.get("/C") == expected
+    assert result["/IC"] == [0, 1, 0]
+
+
+def test_rectangle__default_border_color():
+    annotation = Rectangle(rect=(10, 10, 90, 90))
+    assert "/C" not in annotation
+    assert "/IC" not in annotation
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        Ellipse(rect=(0, 0, 100, 100)),
+        FreeText(rect=(0, 0, 100, 100), text="free text"),
+        Highlight(
+            rect=(0, 0, 100, 100), quad_points=ArrayObject([FloatObject(0)] * 8)
+        ),
+        Line(rect=(0, 0, 100, 100), p1=(0, 0), p2=(100, 100)),
+        Link(rect=(0, 0, 100, 100), url="https://example.com"),
+        Polygon(vertices=[(0, 0), (100, 100), (50, 50)]),
+        PolyLine(vertices=[(0, 0), (100, 100)]),
+        Popup(rect=(0, 0, 100, 100)),
+        Rectangle(rect=(0, 0, 100, 100)),
+        Text(rect=(0, 0, 100, 100), text="text"),
+    ],
+    ids=lambda annotation: type(annotation).__name__,
+)
+def test_clone_and_replicate_annotation(annotation):
+    """Annotations requiring constructor arguments can be cloned and replicated."""
+    writer = PdfWriter()
+
+    cloned = annotation.clone(writer, force_duplicate=True)
+    replicated = annotation.replicate(writer)
+
+    for copy in (cloned, replicated):
+        assert type(copy) is type(annotation)
+        assert copy is not annotation
+        assert copy.items() == annotation.items()
+
+        # The copy must not share its entries with the source annotation.
+        copy[NameObject("/Test")] = NumberObject(1)
+        assert "/Test" not in annotation

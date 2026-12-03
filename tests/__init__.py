@@ -7,10 +7,11 @@ import sys
 import tempfile
 import time
 import urllib.request
+from collections.abc import Callable
 from http.client import HTTPException
 from pathlib import Path
 from types import TracebackType
-from typing import Callable, Optional, cast
+from typing import cast
 from urllib.error import HTTPError
 
 if sys.version_info >= (3, 11):
@@ -53,6 +54,8 @@ def _get_data_from_url(url: str) -> bytes:
             with urllib.request.urlopen(request, timeout=_DOWNLOAD_TIMEOUT) as response:  # noqa: S310
                 return response.read()
         except HTTPError as error:
+            # Left open, its body is garbage-collected during a later test, which then fails on the ResourceWarning.
+            error.close()
             if error.code in _PERMANENT_HTTP_STATUS_CODES or attempt == _DOWNLOAD_ATTEMPTS:
                 raise
             reason = f"HTTP {error.code}"
@@ -88,7 +91,7 @@ def _get_urls_of_example_files() -> dict[str, str]:
     return {pdf["local_filename"]: pdf["url"] for pdf in pdfs}
 
 
-def get_data_from_url(*, url: Optional[str] = None, name: str) -> bytes:
+def get_data_from_url(*, url: str | None = None, name: str) -> bytes:
     """
     Download a File from a URL and return its contents.
 
@@ -216,10 +219,10 @@ class PILContext:
 
     def __exit__(
         self,
-        type_: Optional[type[BaseException]],
-        value: Optional[BaseException],
-        traceback: Optional[TracebackType]
-    ) -> Optional[bool]:
+        type_: type[BaseException] | None,
+        value: BaseException | None,
+        traceback: TracebackType | None
+    ) -> bool | None:
         from PIL import ImageFile  # noqa: PLC0415
         ImageFile.LOAD_TRUNCATED_IMAGES = self._saved_load_truncated_images
         if type_:
@@ -230,7 +233,11 @@ class PILContext:
 
 def get_subprocess_environment() -> dict[str, str]:
     environment = os.environ.copy()
-    environment["COVERAGE_PROCESS_START"] = "pyproject.toml"
+    # Measuring the coverage of a subprocess adds more than a second to its runtime,
+    # thus only do so if the coverage of the tests themselves is measured.
+    coverage = sys.modules.get("coverage")
+    if coverage is not None and coverage.Coverage.current() is not None:
+        environment["COVERAGE_PROCESS_START"] = "pyproject.toml"
 
     if "PYTHONPATH" in environment:
         environment["PYTHONPATH"] = "." + os.pathsep + environment["PYTHONPATH"]

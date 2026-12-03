@@ -30,11 +30,13 @@ __author__ = "Mathieu Fenniak"
 __author_email__ = "biziqe@mathieu.fenniak.net"
 
 import functools
+import inspect
 import logging
 import os
 import re
 import sys
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import DEFAULT_BUFFER_SIZE
@@ -44,16 +46,11 @@ from typing import (
     IO,
     Any,
     NoReturn,
-    Optional,
-    Union,
+    ParamSpec,
+    TypeAlias,
+    TypeVar,
     cast,
 )
-
-if sys.version_info[:2] >= (3, 10):
-    # Python 3.10+: https://www.python.org/dev/peps/pep-0484/
-    from typing import TypeAlias
-else:
-    from typing_extensions import TypeAlias
 
 if sys.version_info >= (3, 11):
     from typing import Self
@@ -76,10 +73,10 @@ CompressedTransformationMatrix: TypeAlias = tuple[
 
 StreamType = IO[Any]
 BinaryStreamType = IO[bytes]
-StrByteType = Union[str, StreamType]
+StrByteType = str | StreamType
 
 
-def parse_iso8824_date(text: Optional[str]) -> Optional[datetime]:
+def parse_iso8824_date(text: str | None) -> datetime | None:
     orgtext = text
     if not text:
         return None
@@ -160,7 +157,7 @@ WHITESPACES_AS_BYTES = b"".join(WHITESPACES)
 WHITESPACES_AS_REGEXP = b"[" + WHITESPACES_AS_BYTES + b"]"
 
 
-def read_until_whitespace(stream: StreamType, max_bytes: Optional[int] = None, strict: bool = False) -> bytes:
+def read_until_whitespace(stream: StreamType, max_bytes: int | None = None, strict: bool = False) -> bytes:
     """
     Read non-whitespace characters and return them.
 
@@ -262,7 +259,7 @@ def is_char_neutral(char: str, custom_special_characters: str = "") -> bool:
     return bool(custom_special_characters and char in custom_special_characters)
 
 
-RTL_CHARACTER_RANGES = (
+RTL_CHARACTER_RANGES: tuple[tuple[str, str], ...] = (
     ("\u0590", "\u08FF"),  # Hebrew, Arabic, Syriac, Thaana, N'Ko, etc.
     ("\uFB1D", "\uFDFF"),  # Hebrew & Arabic Presentation Forms-A
     ("\uFE70", "\uFEFF"),  # Arabic Presentation Forms-B
@@ -287,7 +284,7 @@ def skip_over_comment(stream: StreamType) -> None:
                 raise PdfStreamError("File ended unexpectedly.")
 
 
-def skip_over_comments(stream: StreamType, *, limit: Optional[int] = None) -> None:
+def skip_over_comments(stream: StreamType, *, limit: int | None = None) -> None:
     """
     Skip consecutive leading comments and the whitespace following each one.
 
@@ -318,6 +315,14 @@ def skip_over_comments(stream: StreamType, *, limit: Optional[int] = None) -> No
         comment_count += 1
 
 
+# read_until_regex() reads chunks of 16, 32, 64, ... bytes, up to 8192 bytes
+# each. The maximum token lengths of _CONTENT_STREAM_SIMPLE_TOKEN in
+# generic/_data_structures.py are derived from these chunk sizes; update them
+# when changing these values.
+_READ_UNTIL_REGEX_FIRST_CHUNK_SIZE = 16
+_READ_UNTIL_REGEX_MAXIMUM_CHUNK_SIZE = 8192
+
+
 def read_until_regex(*, stream: StreamType, regex: Pattern[bytes], length: int = sys.maxsize) -> bytes:
     """
     Read until the regular expression pattern matched (ignore the match).
@@ -335,7 +340,7 @@ def read_until_regex(*, stream: StreamType, regex: Pattern[bytes], length: int =
     parts: list[bytes] = []
     total_length = 0
     tail = b""
-    chunk_size = 16
+    chunk_size = _READ_UNTIL_REGEX_FIRST_CHUNK_SIZE
     while True:
         token = stream.read(chunk_size)
         if not token:
@@ -361,7 +366,7 @@ def read_until_regex(*, stream: StreamType, regex: Pattern[bytes], length: int =
         # Fixed overlap: 16 bytes is sufficient for the short
         # delimiter patterns used in PDF parsing.
         tail = token[-16:]
-        if chunk_size < 8192:
+        if chunk_size < _READ_UNTIL_REGEX_MAXIMUM_CHUNK_SIZE:
             chunk_size <<= 1
 
 
@@ -452,7 +457,7 @@ def matrix_multiply(
     a: TransformationMatrixType, b: TransformationMatrixType
 ) -> TransformationMatrixType:
     return tuple(  # type: ignore[return-value]
-        tuple(sum(float(i) * float(j) for i, j in zip(row, col)) for col in zip(*b))
+        tuple(sum(float(i) * float(j) for i, j in zip(row, col, strict=True)) for col in zip(*b, strict=True))
         for row in a
     )
 
@@ -490,6 +495,56 @@ def deprecation_with_replacement(old_name: str, new_name: str, removed_in: str) 
     deprecation(
         f"{old_name} is deprecated and was removed in pypdf {removed_in}. Use {new_name} instead."
     )
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def deprecate_positional_arguments(removed_in: str) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """
+    Accept positional arguments for keyword-only parameters, but issue a warning.
+
+    Use it for a function whose parameters became keyword-only. The positional
+    arguments that exceed the positional parameters are passed to the
+    keyword-only parameters in the order of the signature.
+
+    Args:
+        removed_in: The version in which positional arguments will raise an error.
+
+    Returns:
+        The decorator.
+
+    """
+    def decorator(func: Callable[_P, _R]) -> Callable[_P, _R]:
+        parameters = inspect.signature(func).parameters.values()
+        positional_count = sum(
+            parameter.kind in (parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+            for parameter in parameters
+        )
+        keyword_only_names = [parameter.name for parameter in parameters if parameter.kind == parameter.KEYWORD_ONLY]
+
+        @functools.wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            extra_args = args[positional_count:]
+            if extra_args:
+                if len(extra_args) > len(keyword_only_names):
+                    raise TypeError(
+                        f"{func.__qualname__}() takes {positional_count + len(keyword_only_names)} "
+                        f"positional arguments but {len(args)} were given"
+                    )
+                for name, value in zip(keyword_only_names, extra_args, strict=False):
+                    if name in kwargs:
+                        raise TypeError(f"{func.__qualname__}() got multiple values for argument '{name}'")
+                    kwargs[name] = value
+                deprecate_with_replacement(
+                    f"Passing positional arguments to {func.__qualname__}()", "keyword arguments", removed_in
+                )
+            return func(*args[:positional_count], **kwargs)
+
+        return cast(Callable[_P, _R], wrapper)
+
+    return decorator
 
 
 def deprecate_no_replacement(name: str, removed_in: str) -> None:
@@ -588,14 +643,19 @@ def _human_readable_bytes(bytes: int) -> str:
 
 
 def get_stream_size(stream: StreamType) -> int:
-    if hasattr(stream, "getbuffer"):
-        return cast(int, stream.getbuffer().nbytes)
-
     position = stream.tell()
     stream.seek(0, os.SEEK_END)
     size = stream.tell()
     stream.seek(position)
     return size
+
+
+def get_stream_data(stream: StreamType) -> bytes:
+    position = stream.tell()
+    stream.seek(0, os.SEEK_SET)
+    data = stream.read(-1)
+    stream.seek(position)
+    return cast(bytes, data)
 
 
 # The following class has been copied from Django:
@@ -639,13 +699,13 @@ class classproperty:  # noqa: N801
     that can be accessed directly from the class.
     """
 
-    def __init__(self, method=None) -> None:  # type: ignore  # noqa: ANN001
+    def __init__(self, method=None) -> None:  # type: ignore[no-untyped-def]  # noqa: ANN001
         self.fget = method
 
-    def __get__(self, instance, cls=None) -> Any:  # type: ignore  # noqa: ANN001
+    def __get__(self, instance, cls=None) -> Any:  # type: ignore[no-untyped-def]  # noqa: ANN001
         return self.fget(cls)
 
-    def getter(self, method) -> Self:  # type: ignore  # noqa: ANN001
+    def getter(self, method) -> Self:  # type: ignore[no-untyped-def]  # noqa: ANN001
         self.fget = method
         return self
 
@@ -662,7 +722,7 @@ class File:
     """
     Data as bytes.
     """
-    indirect_reference: Optional[IndirectObject] = None
+    indirect_reference: IndirectObject | None = None
     """
     Reference to the object storing the stream.
     """
@@ -692,8 +752,6 @@ class Version:
                 continue
             integer_prefix = match.group(1)
             suffix = match.group(2)
-            if integer_prefix is None:
-                integer_prefix = 0
             parsed_components.append((int(integer_prefix), suffix))
         return parsed_components
 
@@ -708,9 +766,9 @@ class Version:
 
     def __lt__(self, other: Any) -> bool:
         if not isinstance(other, Version):
-            raise ValueError(f"Version cannot be compared against {type(other)}")
+            raise TypeError(f"Version cannot be compared against {type(other)}")
 
-        for self_component, other_component in zip(self.components, other.components):
+        for self_component, other_component in zip(self.components, other.components, strict=False):
             self_value, self_suffix = self_component
             other_value, other_suffix = other_component
 

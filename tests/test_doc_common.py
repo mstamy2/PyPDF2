@@ -4,22 +4,28 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from io import BytesIO
 from operator import itemgetter
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 import pytest
 
 from pypdf import PdfReader, PdfWriter, apply_configuration
-from pypdf._utils import _TraversalState
-from pypdf.errors import LimitReachedError, PdfReadError
+from pypdf.errors import DeprecationError, LimitReachedError, PdfReadError
 from pypdf.filters import FlateDecode
 from pypdf.generic import (
     ArrayObject,
+    ContentStream,
+    DecodedStreamObject,
+    Destination,
     DictionaryObject,
     EmbeddedFile,
     EncodedStreamObject,
+    Fit,
+    IndirectObject,
     NameObject,
     NullObject,
     NumberObject,
@@ -116,8 +122,8 @@ def test_get_attachments__alternative_name_is_none():
             "pypdf._writer.PdfWriter.attachment_list",
             new_callable=mock.PropertyMock(return_value=[attachment])
     ), mock.patch(
-            "pypdf.generic._files.EmbeddedFile.content",
-            new_callable=mock.PropertyMock(return_value=b"content")
+            "pypdf.generic._files.EmbeddedFile._get_content",
+            return_value=b"content"
     ):
         assert dict(writer.attachments) == {"test.txt": [b"content"]}
 
@@ -1098,6 +1104,99 @@ def test_get_form_text_fields__mapping_name_without_partial_name():
     assert reader.get_form_text_fields() == {"mappingname": "hello"}
 
 
+def _build_reader_with_text_fields(*, top_level_titles=(), child_titles=()) -> PdfReader:
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    fields = ArrayObject()
+    for index, title in enumerate(top_level_titles):
+        fields.append(writer._add_object(DictionaryObject({
+            NameObject("/T"): title,
+            NameObject("/FT"): NameObject("/Tx"),
+            NameObject("/V"): TextStringObject(f"t{index}"),
+        })))
+    # Same partial names below different parents give the same short name.
+    for index, title in enumerate(child_titles):
+        parent = writer._add_object(DictionaryObject({NameObject("/T"): TextStringObject(f"p{index}")}))
+        child = writer._add_object(DictionaryObject({
+            NameObject("/T"): TextStringObject(title),
+            NameObject("/FT"): NameObject("/Tx"),
+            NameObject("/V"): TextStringObject(str(index)),
+            NameObject("/Parent"): parent,
+        }))
+        parent.get_object()[NameObject("/Kids")] = ArrayObject([child])
+        fields.append(parent)
+    writer.root_object[NameObject("/AcroForm")] = writer._add_object(DictionaryObject({NameObject("/Fields"): fields}))
+    data = BytesIO()
+    writer.write(data)
+    return PdfReader(data)
+
+
+@pytest.mark.parametrize(
+    ("child_titles", "expected"),
+    [
+        pytest.param(
+            ["x", "x", "x.2", "x", "a.b", "a", "a", "a.b", "x."],
+            [
+                ("x", "0"), ("x.2", "1"), ("x.2.2", "2"), ("x.4", "3"), ("a.b", "4"),
+                ("a", "5"), ("a.3", "6"), ("a.b.2", "7"), ("x.", "8"),
+            ],
+            id="numbered-duplicates",
+        ),
+        pytest.param(["x", "x.3", "x", "x"], [("x", "0"), ("x.3", "3")], id="numbered-duplicate-overwrites-name"),
+    ],
+)
+def test_get_form_text_fields__duplicate_names(child_titles, expected):
+    reader = _build_reader_with_text_fields(child_titles=child_titles)
+
+    assert list(reader.get_form_text_fields().items()) == expected
+
+
+def test_get_form_text_fields__name_which_is_not_a_string():
+    reader = _build_reader_with_text_fields(top_level_titles=[NumberObject(5)], child_titles=["x", "x"])
+
+    assert reader.get_form_text_fields() == {5: "t0", "x": "0", "x.2": "1"}
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        pytest.param(32768, ["/A", "/Off", "/B", "/C"], id="radio"),
+        pytest.param(32768 | 16384, ["/A", "/B", "/C"], id="radio-no-toggle-to-off"),
+    ],
+)
+def test_get_fields__radio_states_in_order_of_first_appearance(flags, expected):
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    appearance = DecodedStreamObject()
+    appearance.set_data(b"")
+    appearance_reference = writer._add_object(appearance)
+    kids = ArrayObject()
+    field = writer._add_object(DictionaryObject({
+        NameObject("/T"): TextStringObject("radio"),
+        NameObject("/FT"): NameObject("/Btn"),
+        NameObject("/Ff"): NumberObject(flags),
+        NameObject("/Kids"): kids,
+    }))
+    shared_normal_appearance = writer._add_object(
+        DictionaryObject({NameObject(state): appearance_reference for state in ("/A", "/C")})
+    )
+    for states in (["/A", "/Off"], ["/B", "/Off"], ["/A", "/C"], None, None):
+        normal_appearance = (
+            shared_normal_appearance
+            if states is None
+            else DictionaryObject({NameObject(state): appearance_reference for state in states})
+        )
+        kids.append(writer._add_object(DictionaryObject({
+            NameObject("/Subtype"): NameObject("/Widget"),
+            NameObject("/Parent"): field,
+            NameObject("/AP"): DictionaryObject({NameObject("/N"): normal_appearance}),
+        })))
+    acro_form = DictionaryObject({NameObject("/Fields"): ArrayObject([field])})
+    writer.root_object[NameObject("/AcroForm")] = writer._add_object(acro_form)
+
+    assert list(writer.get_fields()["radio"]["/_States_"]) == expected
+
+
 @pytest.mark.timeout(5)
 def test_get_pages_showing_field__cyclic() -> None:
     writer = PdfWriter()
@@ -1120,6 +1219,12 @@ def test_get_pages_showing_field__cyclic() -> None:
 
 @pytest.mark.timeout(5)
 def test_get_named_destinations__cyclic(caplog) -> None:
+    """
+    A destination name tree whose /Kids form a cycle is read once with a warning.
+
+    ISO 32000-2:2020, 7.9.6: the /Kids of a name tree node are its children,
+    so a node that is its own descendant is malformed.
+    """
     writer = PdfWriter()
 
     tree1 = TreeObject()
@@ -1128,9 +1233,54 @@ def test_get_named_destinations__cyclic(caplog) -> None:
     reference2 = writer._add_object(tree2)
     tree1[NameObject("/Kids")] = ArrayObject([reference2.indirect_reference])
     tree2[NameObject("/Kids")] = ArrayObject([reference1.indirect_reference])
+    writer.root_object[NameObject("/Names")] = DictionaryObject({NameObject("/Dests"): reference1})
 
-    assert writer._get_named_destinations(tree=tree1) == {}
+    assert writer._get_named_destinations() == {}
     assert caplog.messages == ["Detected cycle in destination tree."]
+
+
+def test_get_named_destinations__shared_kids(caplog) -> None:
+    """
+    Destination tree nodes that share a /Kids array are read without a warning.
+
+    ISO 32000-2:2020, 7.9.6: a name tree node lists its children in /Kids.
+    Several nodes referencing the same /Kids array is not a cycle.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    destination = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
+    leaf = DictionaryObject({NameObject("/Names"): ArrayObject([TextStringObject("a"), destination])})
+    shared_kids = writer._add_object(ArrayObject([writer._add_object(leaf)]))
+    nodes = [DictionaryObject({NameObject("/Kids"): shared_kids}) for _ in range(3)]
+    root = DictionaryObject({NameObject("/Kids"): ArrayObject(nodes)})
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {NameObject("/Dests"): writer._add_object(root)}
+    )
+
+    assert list(writer.named_destinations) == ["a"]
+    assert caplog.messages == []
+
+
+def test_get_named_destinations__shared_names() -> None:
+    """
+    Destination tree leaves that share a /Names array are read once.
+
+    ISO 32000-2:2020, 7.9.6: a leaf lists its keys and values in /Names. Here
+    ten leaves reference the same /Names array, so only one of them counts
+    against named_destinations_maximum_entries.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    destination = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
+    shared_names = writer._add_object(ArrayObject([TextStringObject("a"), destination]))
+    leaves = [DictionaryObject({NameObject("/Names"): shared_names}) for _ in range(10)]
+    root = DictionaryObject({NameObject("/Kids"): ArrayObject(leaves)})
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {NameObject("/Dests"): writer._add_object(root)}
+    )
+
+    with apply_configuration(named_destinations_maximum_entries=3):
+        assert list(writer.named_destinations) == ["a"]
 
 
 @pytest.mark.timeout(5)
@@ -1261,6 +1411,60 @@ def test_get_outline__entry_count():
         writer._get_outline()
 
 
+def _create_writer_with_shared_outline_child(count: int) -> PdfWriter:
+    """Create a writer whose outline has `count` items that all have the same child."""
+    writer = PdfWriter()
+    inner = writer._add_object(DictionaryObject({NameObject("/Title"): TextStringObject("Inner")}))
+    outlines = [
+        DictionaryObject({NameObject("/Title"): TextStringObject(f"Title{i}"), NameObject("/First"): inner})
+        for i in range(count)
+    ]
+    references = [writer._add_object(outline) for outline in outlines]
+    for outline, reference in zip(outlines, references[1:], strict=False):
+        outline[NameObject("/Next")] = reference
+    writer.root_object[NameObject("/Outlines")] = DictionaryObject({NameObject("/First"): references[0]})
+    return writer
+
+
+def _measure_get_outline_cpu_time(count: int, *, reads: int = 1) -> float:
+    """Return the CPU time of reading an outline of `count` items, averaged over `reads` readings."""
+    writer = _create_writer_with_shared_outline_child(count)
+    start = time.process_time()
+    for _ in range(reads):
+        outline = writer._get_outline()
+    cpu_time = (time.process_time() - start) / reads
+    assert len(outline) == 2 * count
+    assert outline[-2]["/Title"] == f"Title{count - 1}"
+    assert outline[-1][0]["/Title"] == "Inner"
+    return cpu_time
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(60)
+def test_get_outline__speed():
+    """
+    An outline whose items share one child is read in linear time.
+
+    The test reads outlines of 2,500 and 20,000 items and compares the CPU times,
+    so the speed of the machine cancels out. Linear time gives a ratio of about 8,
+    quadratic time a ratio of about 64. The limit of 16 is twice the linear ratio.
+
+    Before #4455, every item copied the set of visited items, which is quadratic.
+    Ratios measured with Python 3.12 on an Apple M1 Pro:
+
+    * before #4455: 50 to 54, and 27 to 29 with --cov=pypdf
+    * after #4455: 7.6 to 11.3, and 7.8 to 9.5 with --cov=pypdf
+
+    The small outline is read eight times within one measurement, so both
+    measurements read 20,000 items. A single read of the small outline is too
+    short to measure: on Windows, process_time() only advances every 15.6 ms,
+    which made the ratio jump between runs. The timeout only guards against a hang.
+    """
+    small = _measure_get_outline_cpu_time(2_500, reads=8)
+    large = _measure_get_outline_cpu_time(20_000)
+    assert large / small < 16  # linear would be 8, quadratic would be 64
+
+
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [
@@ -1361,8 +1565,8 @@ def test_outline__reads_a_well_formed_outline():
     writer = PdfWriter()
     for _ in range(2):
         writer.add_blank_page(width=72, height=72)
-    writer.add_outline_item("Chapter 1", 0)
-    writer.add_outline_item("Chapter 2", 1)
+    writer.add_outline_item(title="Chapter 1", page_number=0)
+    writer.add_outline_item(title="Chapter 2", page_number=1)
     stream = BytesIO()
     writer.write(stream)
     stream.seek(0)
@@ -1508,6 +1712,72 @@ def test_get_named_destinations__node_entry_is_not_an_array(caplog, key, value, 
     assert expected in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("kid", "expected"),
+    [
+        pytest.param(NumberObject(5), "Destination tree kid is not a dictionary: 5", id="number"),
+        pytest.param(TextStringObject("x"), "Destination tree kid is not a dictionary: x", id="string"),
+    ],
+)
+def test_get_named_destinations__kid_is_not_a_dictionary(caplog, kid, expected):
+    """
+    A /Kids entry that is not a dictionary is skipped and the other kids are read.
+
+    ISO 32000-2:2020, 7.9.6: the /Kids array of a name tree node holds indirect
+    references to its kids, which are name tree nodes, so dictionaries.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    leaf = DictionaryObject(
+        {
+            NameObject("/Names"): ArrayObject(
+                [TextStringObject("dest1"), ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])]
+            )
+        }
+    )
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {NameObject("/Dests"): DictionaryObject({NameObject("/Kids"): ArrayObject([kid, writer._add_object(leaf)])})}
+    )
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+
+    assert list(PdfReader(stream).named_destinations) == ["dest1"]
+    assert expected in caplog.text
+
+
+def test_get_named_destinations__repeated_null_kid(caplog):
+    """
+    A /Kids array that references the same null object twice is read without a warning.
+
+    ISO 32000-2:2020, 7.3.9: a reference to the null object is equivalent to an
+    omitted entry, so reaching it again is no cycle.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    null_reference = writer._add_object(NullObject())
+    leaf = DictionaryObject(
+        {
+            NameObject("/Names"): ArrayObject(
+                [TextStringObject("dest1"), ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])]
+            )
+        }
+    )
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {
+            NameObject("/Dests"): DictionaryObject(
+                {NameObject("/Kids"): ArrayObject([null_reference, null_reference, writer._add_object(leaf)])}
+            )
+        }
+    )
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+
+    assert list(PdfReader(stream).named_destinations) == ["dest1"]
+    assert caplog.messages == []
+
+
 def test_get_named_destinations__names_is_not_a_dictionary():
     """A /Names entry that cannot hold /Dests simply yields no destinations."""
     writer = PdfWriter()
@@ -1597,7 +1867,7 @@ def test_outline__reads_a_well_formed_outlines_entry():
     writer = PdfWriter()
     for _ in range(2):
         writer.add_blank_page(width=72, height=72)
-    writer.add_outline_item("Chapter 1", 0)
+    writer.add_outline_item(title="Chapter 1", page_number=0)
     stream = BytesIO()
     writer.write(stream)
     stream.seek(0)
@@ -1720,6 +1990,20 @@ def test_xfa__entry_not_an_array(caplog, xfa, expected):
     assert expected in caplog.text
 
 
+@pytest.mark.parametrize("reference", [False, True])
+def test_xfa__null_acro_form(reference):
+    """A null /AcroForm, or a reference to the null object, is read as missing."""
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    null = writer._add_object(NullObject()) if reference else NullObject()
+    writer.root_object[NameObject("/AcroForm")] = null
+    data = BytesIO()
+    writer.write(data)
+    data.seek(0)
+
+    assert PdfReader(data).xfa is None
+
+
 def test_xfa__array_with_a_trailing_tag(caplog):
     """/XFA holds tag/value pairs; a trailing tag raised StopIteration."""
     reader = _generate_reader_with_xfa(ArrayObject([TextStringObject("datasets")]))
@@ -1802,7 +2086,7 @@ def test_get_fields__speed() -> None:
 
 def test_get_fields__stack_deprecation() -> None:
     writer = PdfWriter()
-    message = r"^stack is deprecated and will be removed in pypdf 7\.0\.0\.$"
+    message = r"^stack is deprecated and was removed in pypdf 7\.0\.0\.$"
 
     fields = [DictionaryObject({NameObject("/Key"): NumberObject(i)}) for i in range(2)]
     tree = DictionaryObject({
@@ -1815,50 +2099,8 @@ def test_get_fields__stack_deprecation() -> None:
     build_mock.assert_not_called()
 
     # Parameter set to `None` and not `retval`.
-    with pytest.warns(expected_warning=DeprecationWarning, match=message), \
-            mock.patch("pypdf._doc_common.PdfDocCommon._build_field") as build_mock:
+    with pytest.raises(expected_exception=DeprecationError, match=message):
         writer.get_fields(tree=tree, stack=None)
-    build_mock.assert_not_called()
-
-    # Parameter set to `None` and `retval`.
-    with pytest.warns(expected_warning=DeprecationWarning, match=message), \
-            mock.patch("pypdf._doc_common.PdfDocCommon._build_field") as build_mock:
-        writer.get_fields(tree=tree, retval={}, stack=None)
-    build_mock.assert_has_calls(
-        [
-            mock.call(
-                field=fields[0], retval={}, fileobj=None, field_attributes=mock.ANY,
-                visited=set(), depth=0, traversal_state=_TraversalState(entry_count=2, has_logged=False)
-            ),
-            mock.call(
-                field=fields[1], retval={}, fileobj=None, field_attributes=mock.ANY,
-                visited=set(), depth=0, traversal_state=_TraversalState(entry_count=2, has_logged=False)
-            ),
-        ],
-        any_order=False
-    )
-    assert build_mock.call_count == 2
-
-    # Parameter set to something meaningful and `retval`.
-    stack = [object(), object()]
-    with pytest.warns(expected_warning=DeprecationWarning, match=message), \
-            mock.patch("pypdf._doc_common.PdfDocCommon._build_field") as build_mock:
-        writer.get_fields(tree=tree, retval={}, stack=stack)
-    expected_visited = {id(entry) for entry in stack}
-    build_mock.assert_has_calls(
-        [
-            mock.call(
-                field=fields[0], retval={}, fileobj=None, field_attributes=mock.ANY,
-                visited=expected_visited, depth=0, traversal_state=_TraversalState(entry_count=2, has_logged=False)
-            ),
-            mock.call(
-                field=fields[1], retval={}, fileobj=None, field_attributes=mock.ANY,
-                visited=expected_visited, depth=0, traversal_state=_TraversalState(entry_count=2, has_logged=False)
-            ),
-        ],
-        any_order=False
-    )
-    assert build_mock.call_count == 2
 
 
 def test_get_fields__field_count() -> None:
@@ -1933,3 +2175,303 @@ def test_get_fields__nesting_depth() -> None:
     with apply_configuration(form_fields_maximum_depth=1), \
             pytest.raises(expected_exception=LimitReachedError, match=r"^Reached maximum allowed form field depth\.$"):
         writer.get_fields(retval={}, tree=tree, _visited=set())
+
+
+def _build_deep_named_dest_writer(depth: int) -> PdfWriter:
+    writer = PdfWriter()
+    writer.add_blank_page(width=10, height=10)
+
+    leaf = DictionaryObject()
+    leaf[NameObject("/Names")] = ArrayObject(
+        [
+            NameObject("/dest1"),
+            ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")]),
+        ]
+    )
+    current = writer._add_object(leaf)
+    for _ in range(depth - 1):
+        node = DictionaryObject()
+        node[NameObject("/Kids")] = ArrayObject([current])
+        current = writer._add_object(node)
+
+    names = DictionaryObject()
+    names[NameObject("/Dests")] = current
+    writer._root_object[NameObject("/Names")] = writer._add_object(names)
+    return writer
+
+
+def test_named_destinations__maximum_depth() -> None:
+    writer = _build_deep_named_dest_writer(depth=5)
+    with apply_configuration(named_destinations_maximum_depth=2), \
+            pytest.raises(
+                expected_exception=LimitReachedError,
+                match=r"^Maximum named destination depth exceeded:",
+            ):
+        _ = writer.named_destinations
+
+
+def test_named_destinations__maximum_entries() -> None:
+    writer = _build_deep_named_dest_writer(depth=10)
+    with apply_configuration(named_destinations_maximum_entries=3), \
+            pytest.raises(
+                expected_exception=LimitReachedError,
+                match=r"^Maximum named destination entry limit exceeded:",
+            ):
+        _ = writer.named_destinations
+
+
+def test_named_destinations__within_limits() -> None:
+    writer = _build_deep_named_dest_writer(depth=3)
+    with apply_configuration(
+        named_destinations_maximum_depth=100,
+        named_destinations_maximum_entries=100_000,
+    ):
+        dests = writer.named_destinations
+    assert "dest1" in dests or "/dest1" in dests
+
+
+def test_get_num_pages__forged_count_after_decrypt():
+    """The unvalidated /Pages /Count must not be used once the document is decrypted."""
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    pages = cast(DictionaryObject, writer.root_object["/Pages"])
+    pages[NameObject("/Count")] = NumberObject(42)
+    writer.encrypt("")
+    stream = BytesIO()
+    writer.write(stream)
+    stream.seek(0)
+
+    reader = PdfReader(stream)
+    reader.decrypt("")
+    assert len(reader.pages) == 1
+    assert reader.page_labels == ["1"]
+
+
+@pytest.mark.timeout(5)
+def test_flatten__page_tree_maximum_page_entries() -> None:
+    page_key_count = pages_per_intermediate_node = top_level_child_count = 200
+
+    keys = b"".join(b" /K%d 0" % i for i in range(page_key_count))
+    leaf = b"<< /Type /Page /MediaBox [0 0 9 9]" + keys + b" >>"
+    a_kids = b" ".join(b"4 0 R" for _ in range(pages_per_intermediate_node))
+    a_node = b"<< /Type /Pages /Kids [" + a_kids + b"] /Count %d >>" % pages_per_intermediate_node
+    top_kids = b" ".join(b"3 0 R" for _ in range(top_level_child_count))
+    top_node = b"<< /Type /Pages /Kids [" + top_kids + b"] /Count %d >>" % (
+        top_level_child_count * pages_per_intermediate_node
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        top_node,
+        a_node,
+        leaf,
+    ]
+    buf = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(buf))
+        buf += b"%d 0 obj\n" % index + obj + b"\nendobj\n"
+    xref_offset = len(buf)
+    buf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        buf += b"%010d 00000 n \n" % offset
+    buf += (
+        b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+        % (len(objects) + 1, xref_offset)
+    )
+    data = bytes(buf)
+
+    reader = PdfReader(BytesIO(data))
+    with pytest.raises(expected_exception=LimitReachedError, match=r"^Maximum page tree page entry limit exceeded!"):
+        _ = len(reader.pages)  # Trigger flattening
+
+
+def test_xfa__work_limit() -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(width=10, height=10)
+
+    n_fields = 100
+    field_content = b"A" * 1_000
+    fields = []
+    for _ in range(n_fields):
+        stream = ContentStream(stream=None, pdf=None)
+        stream.set_data(field_content)
+        fields.append(writer._add_object(stream))
+
+    xfa = ArrayObject()
+    for index, field in enumerate(fields):
+        xfa.append(TextStringObject(f"tag{index}"))
+        xfa.append(field)
+
+    writer.root_object[NameObject("/AcroForm")] = DictionaryObject({
+        NameObject("/XFA"): xfa,
+    })
+
+    with apply_configuration(xfa_decoding_work_maximum_length=5_000), \
+            pytest.raises(
+                expected_exception=LimitReachedError,
+                match=r"^XFA decoding exceeded the maximum accumulated decoding work of 5000 bytes\.$"
+            ):
+        _ = writer.xfa
+
+
+def test_get_named_dest_root__dests_without_names_array():
+    """
+    Named destinations can be added to a /Dests name tree without a /Names array.
+
+    The /Dests entry of the name dictionary is the root of a name tree
+    (ISO 32000-2:2020, 7.7.4, Table 32, and 7.9.6). get_named_dest_root()
+    returns an empty array and stores it as /Names of that root, so a
+    destination added afterwards is written and read back.
+
+    /Names means two different things at two levels of the same structure.
+    /Dests sits between those two levels.
+
+    Catalog
+    └── /Names  → the name dictionary                (7.7.4, Table 32)
+        ├── /Dests       → root of a name tree       (7.9.6, Table 36)
+        │   └── /Names   → [(first) dest1 (second) dest2 …]
+        ├── /EmbeddedFiles → another name tree
+        └── /JavaScript    → another name tree
+
+    1. Catalog /Names is the name dictionary.
+       It holds one name tree per category:
+        /Dests for named destinations,
+        /EmbeddedFiles for attachments,
+        /JavaScript, and so on.
+    2. /Dests is the root node of the name tree for destinations.
+    3. /Names inside a tree node is the flat key/value array of that tree:
+        [key1 value1 key2 value2 …].
+        A large tree uses /Kids in its place, pointing to child nodes
+        that hold the /Names arrays.
+
+    Per Table 36, the root node has *exactly one* of the two:
+    /Kids is "present in the root node if and only if Names is not present".
+    So a root with neither is invalid.
+
+    What the test builds is exactly that invalid case.
+    It then checks two things:
+    1. get_named_dest_root() repairs the root by adding
+       an empty key/value array: dests["/Names"] == [].
+    2. add_named_destination("first", 0) puts "first" into that array,
+       and the name is still there after writing the file and reading it back.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(72, 72)
+    dests = DictionaryObject()  # tree root with neither /Names nor /Kids
+    # catalog /Names → name dictionary → /Dests:
+    writer.root_object[NameObject("/Names")] = DictionaryObject({NameObject("/Dests"): dests})
+
+    assert writer.get_named_dest_root() == []
+    assert dests["/Names"] == []
+
+    writer.add_named_destination("first", 0)
+    output = BytesIO()
+    writer.write(output)
+    assert list(PdfReader(output).named_destinations) == ["first"]
+
+
+def test_named_destinations__entries_without_destination_are_skipped():
+    """
+    Named destinations without a destination are skipped, and the others are kept.
+
+    The value of a named destination is a destination array or a dictionary
+    whose /D entry is one (ISO 32000-2:2020, 12.3.2.4). This holds for both
+    places a document can keep its named destinations: the /Dests name tree
+    of the name dictionary (7.7.4, Table 32) and the /Dests dictionary of the
+    catalog used by PDF 1.1 (7.7.2, Table 29).
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(72, 72)
+    page = writer.pages[0].indirect_reference
+    no_destination = DictionaryObject({NameObject("/S"): NameObject("/GoTo")})
+    with_destination = DictionaryObject({NameObject("/D"): ArrayObject([page, NameObject("/Fit")])})
+
+    # Name tree in the /Names dictionary (PDF 1.2+).
+    writer.root_object[NameObject("/Names")] = DictionaryObject({
+        NameObject("/Dests"): DictionaryObject({
+            NameObject("/Names"): ArrayObject([
+                TextStringObject("missing"), no_destination,
+                TextStringObject("present"), with_destination,
+            ]),
+        }),
+    })
+    assert list(writer.named_destinations) == ["present"]
+
+    # /Dests dictionary in the document catalog (PDF 1.1).
+    del writer.root_object["/Names"]
+    writer.root_object[NameObject("/Dests")] = DictionaryObject({
+        NameObject("/missing"): no_destination,
+        NameObject("/present"): with_destination,
+    })
+    assert list(writer.named_destinations) == ["/present"]
+
+
+@pytest.mark.enable_socket
+@pytest.mark.parametrize(
+    ("path", "name", "expected_type"),
+    [
+        pytest.param(
+            RESOURCE_ROOT / "outlines-with-invalid-destinations.pdf", "section.1", IndirectObject, id="page-reference"
+        ),
+        pytest.param(
+            RESOURCE_ROOT / "outlines-with-invalid-destinations.pdf", "section.6", NullObject, id="invalid-page"
+        ),
+        pytest.param(
+            "central.pdf",
+            "/file:///tmp/wktemp-794fd81a-d773-4e42-8327-b35c3883952d.html#top",
+            NumberObject,
+            id="page-number",
+        ),
+    ],
+)
+def test_destination_page__first_element_of_destination_array(
+    path: Path | str, name: str, expected_type: type
+) -> None:
+    """
+    Destination.page returns the page entry of the destination array as it is.
+
+    ISO 32000-2:2020, 12.3.2.2: the first element of an explicit destination is an indirect
+    reference to the page object, or a page number in a remote or embedded go-to action. Files that
+    do not follow this give other objects: section.6 of outlines-with-invalid-destinations.pdf
+    points to null, and the named destinations of central.pdf (#471) hold page numbers.
+    """
+    if isinstance(path, str):
+        url = "https://github.com/py-pdf/pypdf/files/10704333/central.pdf"
+        source: Path | BytesIO = BytesIO(get_data_from_url(url=url, name=path))
+    else:
+        source = path
+    reader = PdfReader(source)
+
+    page = reader.named_destinations[name].page
+
+    assert type(page) is expected_type
+
+
+@pytest.mark.parametrize(
+    "create_document",
+    [
+        pytest.param(PdfReader, id="reader"),
+        pytest.param(lambda path: PdfWriter(clone_from=path), id="writer"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("get_page", "expected"),
+    [
+        pytest.param(lambda document: document.pages[1].indirect_reference, 1, id="page-reference"),
+        pytest.param(lambda document: document.pages[1], 1, id="page-object"),
+        pytest.param(lambda _: DictionaryObject({NameObject("/Type"): NameObject("/Page")}), None,
+                     id="direct-page-dictionary"),
+    ],
+)
+def test_get_destination_page_number__page_given_as_object(create_document, get_page, expected) -> None:
+    """
+    The page number of a destination is found when it was built with the page object.
+
+    Destination() accepts the page dictionary as well as its reference, and keeps the
+    reference of a PageObject of the document; a dictionary that is no object of the
+    document has no page number. ISO 32000-2:2020, 12.3.2.2, Table 149.
+    """
+    document = create_document(RESOURCE_ROOT / "pdflatex-outline.pdf")
+    destination = Destination("Destination", get_page(document), Fit.fit())
+
+    assert document.get_destination_page_number(destination) == expected

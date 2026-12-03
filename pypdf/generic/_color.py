@@ -15,8 +15,8 @@ class Color:
     @classmethod
     def from_normalized_values(
         cls,
-        color: Union[Sequence[float], None],
-        operator: Union[str, None] = None,
+        color: Sequence[float] | None,
+        operator: str | None = None,
     ) -> Union["Color", None]:
         """
         Method to instantiate a color class. Can be called with value of None for cases where an appearance
@@ -45,7 +45,7 @@ class Color:
         ):
             # Create instance of the appropriate subclass
             color_subclass = color_types[color_length]
-            kwargs = dict(zip(color_subclass._ordered_fields, color))
+            kwargs = dict(zip(color_subclass._ordered_fields, color, strict=True))
             return color_subclass(**kwargs)
 
         return None

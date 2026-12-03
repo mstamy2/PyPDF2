@@ -28,16 +28,17 @@
 __author__ = "Mathieu Fenniak"
 __author_email__ = "biziqe@mathieu.fenniak.net"
 
+import contextlib
+import inspect
 import logging
 import os
 import re
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from functools import cache
 from io import BytesIO
-from math import ceil
 from typing import (
     Any,
-    Callable,
     NamedTuple,
     Optional,
     Union,
@@ -50,7 +51,7 @@ from .._utils import (
     WHITESPACES,
     BinaryStreamType,
     StreamType,
-    deprecation_no_replacement,
+    deprecate_no_replacement,
     logger_warning,
     read_non_whitespace,
     read_until_regex,
@@ -61,12 +62,12 @@ from .._utils import (
 from ..constants import (
     CheckboxRadioButtonAttributes,
     FieldDictionaryAttributes,
+    FilterTypes,
     OutlineFontFlag,
     StreamAttributes,
+    TypArguments,
+    TypFitArguments,
 )
-from ..constants import FilterTypes as FT
-from ..constants import TypArguments as TA
-from ..constants import TypFitArguments as TF
 from ..errors import STREAM_TRUNCATED_PREMATURELY, LimitReachedError, PdfReadError, PdfStreamError
 from ._base import (
     BooleanObject,
@@ -81,13 +82,6 @@ from ._base import (
     is_null_or_none,
 )
 from ._fit import Fit
-from ._image_inline import (
-    extract_inline__ascii85_decode,
-    extract_inline__ascii_hex_decode,
-    extract_inline__dct_decode,
-    extract_inline__run_length_decode,
-    extract_inline_default,
-)
 from ._utils import StreamParsingBudget, read_hex_string_from_stream, read_string_from_stream
 
 if sys.version_info >= (3, 11):
@@ -98,6 +92,61 @@ else:
 logger = logging.getLogger(__name__)
 
 IndirectPattern = re.compile(rb"[+-]?(\d+)\s+(\d+)\s+R[^a-zA-Z]")
+
+
+# The tokens making up most of a content stream, preceded by whitespace. Each
+# alternative only matches what the generic parsing in
+# ContentStream._parse_content_stream would read the same way; everything else,
+# like strings, arrays, inline images or overlong tokens, is left to it.
+#
+# The PDF specification defines no maximum length of a token (ISO 32000-2:2020,
+# Annex C), but the generic parsing raises LimitReachedError for numbers longer
+# than NumberObject._LENGTH_LIMIT (64), operators longer than
+# ContentStream._OPERATOR_LENGTH_LIMIT (128) and names longer than
+# NameObject._LENGTH_LIMIT (4,096). It reads these tokens with
+# read_until_regex(), which checks the limit after reading each chunk, but
+# before searching the chunk for the end of the token. Whether a token slightly
+# shorter than the limit raises thus depends on the bytes after it: a name of
+# 4,092 bytes before " gs" is read, but raises before " 1 1 1 gs".
+#
+# The maximum lengths below are those up to which the generic parsing never
+# raises, whatever follows the token: one byte less than the end of the last
+# chunk below the limit. The chunks have 16, 32, 64, ... bytes (see
+# _READ_UNTIL_REGEX_FIRST_CHUNK_SIZE and _READ_UNTIL_REGEX_MAXIMUM_CHUNK_SIZE in
+# pypdf/_utils.py), so they end at 16, 48, 112, 240, ..., 4,080 bytes. This
+# gives 47 bytes for numbers, 111 for operators and 4,079 for names, counted
+# after the slash like in NameObject.read_from_stream(). Longer tokens are left
+# to the generic parsing, which raises or not as before.
+_CONTENT_STREAM_SIMPLE_TOKEN = re.compile(
+    # Skip the whitespace before the token, like read_non_whitespace() does.
+    rb"[\x00\t\n\f\r ]*"
+    rb"(?:"
+    # A number, which the generic parsing reads up to the first character
+    # NumberObject.NumberPattern matches. The lookahead limits this run of
+    # characters to 47 bytes.
+    rb"(?=[+,\-.0-9]{1,47}(?![+,\-.0-9]))"
+    rb"(?:"
+    # A decimal number with an optional sign, like 1.5, -1. or .5. The
+    # lookahead rejects runs going on with more characters, like 1.2.3, 1,5 or
+    # 1-2, which the generic parsing reads differently.
+    rb"(?P<float>[+-]?(?:\d+\.\d*|\.\d+))(?![+,\-.0-9])"
+    # An integer with an optional sign. The second lookahead rejects the object
+    # number of what looks like an indirect reference, like "1 0 R", which
+    # read_object() reads instead.
+    rb"|(?P<int>[+-]?\d+)(?![+,\-.0-9])(?!\s+\d+\s+R(?![a-zA-Z]))"
+    rb")"
+    # A name of at most 4,079 bytes after the slash, ending at whitespace, a
+    # delimiter or the end of the data. Only printable ASCII characters without
+    # # are matched, so that names with # escapes or other bytes are decoded by
+    # NameObject.read_from_stream().
+    rb"|(?P<name>/[^\x00-\x20\x7f-\xff()<>\[\]{}/%#]{0,4079})(?=[\s()<>\[\]{}/%]|\Z)"
+    # An operator of at most 111 bytes, starting with a letter, ' or " like in
+    # the generic parsing, and ending at whitespace, a delimiter or the end of
+    # the data. BI is rejected, as an inline image follows it.
+    rb"|(?P<operator>(?!BI(?:[\s()<>\[\]{}/%]|\Z))[A-Za-z'\"][^\s()<>\[\]{}/%]{0,110})(?=[\s()<>\[\]{}/%]|\Z)"
+    rb")"
+)
+
 
 # Direct objects of these types are neither streams nor indirect objects.
 # Large arrays consist mostly of them, for example in the /ParentTree of the
@@ -128,12 +177,14 @@ class ArrayObject(list[Any], PdfObject):
         self,
         pdf_dest: PdfWriterProtocol,
         force_duplicate: bool = False,
-        ignore_fields: Optional[Sequence[Union[str, int]]] = (),
+        ignore_fields: Sequence[str | int] | None = (),
     ) -> "ArrayObject":
         """Clone object into pdf_dest."""
         try:
             if self.indirect_reference.pdf == pdf_dest and not force_duplicate:  # type: ignore[union-attr]
                 return self
+        except MemoryError:  # pragma: no cover  # TODO: BLE001
+            raise
         except Exception:
             pass
         arr = cast(
@@ -240,13 +291,7 @@ class ArrayObject(list[Any], PdfObject):
                 pass
         return self
 
-    def write_to_stream(
-        self, stream: StreamType, encryption_key: Union[str, bytes, None] = None
-    ) -> None:
-        if encryption_key is not None:  # deprecated
-            deprecation_no_replacement(
-                "the encryption_key parameter of write_to_stream", "5.0.0"
-            )
+    def write_to_stream(self, stream: StreamType) -> None:
         stream.write(b"[")
         for data in self:
             stream.write(b" ")
@@ -254,7 +299,7 @@ class ArrayObject(list[Any], PdfObject):
         stream.write(b" ]")
 
     @staticmethod
-    def _check_limits(*, remaining_elements: int, parsing_budget: Optional[StreamParsingBudget]) -> int:
+    def _check_limits(*, remaining_elements: int, parsing_budget: StreamParsingBudget | None) -> int:
         remaining_elements -= 1
         if remaining_elements < 0:
             raise LimitReachedError("Reached maximum array element count.")
@@ -267,10 +312,10 @@ class ArrayObject(list[Any], PdfObject):
     @staticmethod
     def read_from_stream(
         stream: StreamType,
-        pdf: Optional[PdfReaderProtocol],
-        forced_encoding: Union[str, list[str], dict[int, str], None] = None,
+        pdf: PdfReaderProtocol | None,
+        forced_encoding: str | list[str] | dict[int, str] | None = None,
         *,
-        parsing_budget: Optional[StreamParsingBudget] = None,
+        parsing_budget: StreamParsingBudget | None = None,
     ) -> "ArrayObject":
         arr = ArrayObject()
         tmp = stream.read(1)
@@ -304,18 +349,54 @@ class ArrayObject(list[Any], PdfObject):
                 stream.seek(-len(rest), 1)
             stream.seek(-1, 1)
             # read and append object
-            arr.append(read_object(stream, pdf, forced_encoding, parsing_budget=parsing_budget))
+            try:
+                obj = read_object(stream, pdf, forced_encoding, parsing_budget=parsing_budget)
+            except LimitReachedError:
+                # Always propagate security issues.
+                raise
+            except (MemoryError, RecursionError) as exc:
+                raise PdfReadError("Error reading PDF file.") from exc
+            arr.append(obj)
         return arr
 
 
+@cache
+def _requires_constructor_arguments(cls: type["DictionaryObject"]) -> bool:
+    """Report whether ``cls`` can only be instantiated with arguments."""
+    parameters = inspect.signature(cls.__init__).parameters
+    return any(
+        parameter.default is inspect.Parameter.empty
+        and parameter.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+        for parameter in list(parameters.values())[1:]
+    )
+
+
 class DictionaryObject(dict[Any, Any], PdfObject):
+    def _new_for_clone(self) -> "DictionaryObject":
+        """Create a blank instance of this class to receive cloned entries.
+
+        Most dictionary classes can be instantiated without arguments, but some
+        subclasses - the annotation dictionaries for instance - can only be
+        instantiated with arguments. Those arguments are not needed to receive a
+        clone, because every entry is copied from the source object afterwards,
+        so such classes are instantiated without calling ``__init__``.
+        """
+        if _requires_constructor_arguments(self.__class__):
+            return self.__class__.__new__(self.__class__)
+        return self.__class__()
+
     def replicate(
         self,
         pdf_dest: PdfWriterProtocol,
     ) -> "DictionaryObject":
         d__ = cast(
             "DictionaryObject",
-            self._reference_clone(self.__class__(), pdf_dest, False),
+            self._reference_clone(self._new_for_clone(), pdf_dest, False),
         )
         for k, v in self.items():
             d__[k.replicate(pdf_dest)] = (
@@ -327,19 +408,21 @@ class DictionaryObject(dict[Any, Any], PdfObject):
         self,
         pdf_dest: PdfWriterProtocol,
         force_duplicate: bool = False,
-        ignore_fields: Optional[Sequence[Union[str, int]]] = (),
+        ignore_fields: Sequence[str | int] | None = (),
     ) -> "DictionaryObject":
         """Clone object into pdf_dest."""
         try:
             if self.indirect_reference.pdf == pdf_dest and not force_duplicate:  # type: ignore[union-attr]
                 return self
+        except MemoryError:  # pragma: no cover  # TODO: BLE001
+            raise
         except Exception:
             pass
 
         visited: set[tuple[int, int]] = set()  # (idnum, generation)
         d__ = cast(
             "DictionaryObject",
-            self._reference_clone(self.__class__(), pdf_dest, force_duplicate),
+            self._reference_clone(self._new_for_clone(), pdf_dest, force_duplicate),
         )
         if ignore_fields is None:
             ignore_fields = []
@@ -352,7 +435,7 @@ class DictionaryObject(dict[Any, Any], PdfObject):
         src: "DictionaryObject",
         pdf_dest: PdfWriterProtocol,
         force_duplicate: bool,
-        ignore_fields: Optional[Sequence[Union[str, int]]],
+        ignore_fields: Sequence[str | int] | None,
         visited: set[tuple[int, int]],  # (idnum, generation)
     ) -> None:
         """
@@ -376,10 +459,13 @@ class DictionaryObject(dict[Any, Any], PdfObject):
                     del ignore_fields[x]
                     del ignore_fields[x]
                     continue
-                ignore_fields[x] -= 1  # type:ignore
+                ignore_fields[x] -= 1  # type: ignore[operator]
             x += 1
-        #  Check if this is a chain list, we need to loop to prevent recur
-        if any(
+        #  Check if this is a chain list, we need to loop to prevent recur.
+        #  Only indirect objects are chain nodes: a direct dictionary has no
+        #  object number for the cycle detection below, so its links are
+        #  cloned by the generic loop at the end.
+        if getattr(src, "indirect_reference", None) is not None and any(
             field not in ignore_fields
             and field in src
             and isinstance(src.raw_get(field), IndirectObject)
@@ -410,34 +496,42 @@ class DictionaryObject(dict[Any, Any], PdfObject):
                             == cast(DictionaryObject, src[k]).get("/Type", None)
                         )
                     ):
-                        cur_obj: Optional[DictionaryObject] = cast(
+                        cur_obj: DictionaryObject | None = cast(
                             "DictionaryObject", src[k]
                         )
-                        prev_obj: Optional[DictionaryObject] = self
+                        prev_obj: DictionaryObject | None = self
                         while cur_obj is not None:
+                            source_reference = getattr(cur_obj, "indirect_reference", None)
                             clon = cast(
                                 "DictionaryObject",
                                 cur_obj._reference_clone(
-                                    cur_obj.__class__(), pdf_dest, force_duplicate
+                                    cur_obj._new_for_clone(), pdf_dest, force_duplicate
                                 ),
                             )
                             # Check to see if we've previously processed our item
-                            if clon.indirect_reference is not None:
-                                idnum = clon.indirect_reference.idnum
-                                generation = clon.indirect_reference.generation
-                                if (idnum, generation) in visited:
+                            if source_reference is not None:
+                                source_idnum = source_reference.idnum
+                                source_generation = source_reference.generation
+                                if (source_idnum, source_generation) in visited:
                                     cur_obj = None
                                     break
-                                visited.add((idnum, generation))
+                                visited.add((source_idnum, source_generation))
                             objs.append((cur_obj, clon))
                             assert prev_obj is not None
-                            prev_obj[NameObject(k)] = clon.indirect_reference
+                            clone_reference = getattr(clon, "indirect_reference", None)
+                            prev_obj[NameObject(k)] = clone_reference if clone_reference is not None else clon
                             prev_obj = clon
                             try:
                                 if cur_obj == src:
                                     cur_obj = None
                                 else:
-                                    cur_obj = cast("DictionaryObject", cur_obj[k])
+                                    next_obj = cur_obj[k]
+                                    if isinstance(next_obj, DictionaryObject):
+                                        cur_obj = next_obj
+                                    else:
+                                        cur_obj = None
+                            except MemoryError:  # pragma: no cover  # TODO: BLE001
+                                raise
                             except Exception:
                                 cur_obj = None
                         for s, c in objs:
@@ -517,23 +611,23 @@ class DictionaryObject(dict[Any, Any], PdfObject):
 
     def __setitem__(self, key: Any, value: Any) -> Any:
         if not isinstance(key, PdfObject):
-            raise ValueError("Key must be a PdfObject")
+            raise TypeError("Key must be a PdfObject")
         if not isinstance(value, PdfObject):
-            raise ValueError("Value must be a PdfObject")
+            raise TypeError("Value must be a PdfObject")
         return dict.__setitem__(self, key, value)
 
-    def setdefault(self, key: Any, value: Optional[Any] = None) -> Any:
+    def setdefault(self, key: Any, value: Any | None = None) -> Any:
         if not isinstance(key, PdfObject):
-            raise ValueError("Key must be a PdfObject")
+            raise TypeError("Key must be a PdfObject")
         if not isinstance(value, PdfObject):
-            raise ValueError("Value must be a PdfObject")
+            raise TypeError("Value must be a PdfObject")
         return dict.setdefault(self, key, value)
 
     def __getitem__(self, key: Any) -> PdfObject:
         return cast(PdfObject, dict.__getitem__(self, key).get_object())
 
     @property
-    def xmp_metadata(self) -> Optional[XmpInformationProtocol]:
+    def xmp_metadata(self) -> XmpInformationProtocol | None:
         """
         Retrieve XMP (Extensible Metadata Platform) data relevant to this
         object, if available.
@@ -555,18 +649,12 @@ class DictionaryObject(dict[Any, Any], PdfObject):
         metadata = metadata.get_object()
         return XmpInformation(metadata)
 
-    def write_to_stream(
-        self, stream: StreamType, encryption_key: Union[str, bytes, None] = None
-    ) -> None:
-        if encryption_key is not None:  # deprecated
-            deprecation_no_replacement(
-                "the encryption_key parameter of write_to_stream", "5.0.0"
-            )
+    def write_to_stream(self, stream: StreamType) -> None:
         stream.write(b"<<\n")
         for key, value in self.items():
             if len(key) > 2 and key[1] == "%" and key[-1] == "%":
                 continue
-            key.write_to_stream(stream, encryption_key)
+            key.write_to_stream(stream)
             stream.write(b" ")
             value.write_to_stream(stream)
             stream.write(b"\n")
@@ -613,15 +701,21 @@ class DictionaryObject(dict[Any, Any], PdfObject):
             )
         # 9 = len(b"endstream")
         stream.seek(current_position + endstream_position + 9)
-        return read_value[: endstream_position - 1]
+        data = read_value[:endstream_position]
+        # The EOL in front of the marker delimits the data and does not belong to it.
+        if data.endswith(b"\r\n"):
+            return data[:-2]
+        if data.endswith((b"\n", b"\r")):
+            return data[:-1]
+        return data
 
     @staticmethod
     def read_from_stream(
         stream: StreamType,
-        pdf: Optional[PdfReaderProtocol],
-        forced_encoding: Union[str, list[str], dict[int, str], None] = None,
+        pdf: PdfReaderProtocol | None,
+        forced_encoding: str | list[str] | dict[int, str] | None = None,
         *,
-        parsing_budget: Optional[StreamParsingBudget] = None,
+        parsing_budget: StreamParsingBudget | None = None,
     ) -> "DictionaryObject":
         tmp = stream.read(2)
         if tmp != b"<<":
@@ -633,8 +727,6 @@ class DictionaryObject(dict[Any, Any], PdfObject):
         remaining_count = get_configuration().dictionary_maximum_element_count
         while True:
             tok = read_non_whitespace(stream)
-            if tok == b"\x00":
-                continue
             if tok == b"%":
                 stream.seek(-1, 1)
                 skip_over_comment(stream)
@@ -675,12 +767,12 @@ class DictionaryObject(dict[Any, Any], PdfObject):
             except LimitReachedError:
                 # Always propagate security issues.
                 raise
-            except RecursionError as exc:
-                raise PdfReadError(exc.__repr__()) from exc
+            except (MemoryError, RecursionError) as exc:
+                raise PdfReadError("Error reading PDF file.") from exc
             except Exception as exc:
                 if pdf is not None and pdf.strict:
-                    raise PdfReadError(exc.__repr__()) from exc
-                logger_warning("%(exception)r", source=__name__, exception=exc)
+                    raise PdfReadError("Error reading PDF file.") from exc
+                logger_warning("%(exception)s", source=__name__, exception=repr(exc)[:500])
                 retval = DictionaryObject()
                 retval.update(data)
                 return retval  # return partial data
@@ -709,7 +801,7 @@ class DictionaryObject(dict[Any, Any], PdfObject):
     def _read_stream_data(
         *,
         stream: StreamType,
-        pdf: Optional[PdfReaderProtocol],
+        pdf: PdfReaderProtocol | None,
         data: dict[Any, Any]
     ) -> None:
         pos = stream.tell()
@@ -787,7 +879,7 @@ class DictionaryObject(dict[Any, Any], PdfObject):
 
 
 class TreeObject(DictionaryObject):
-    def __init__(self, dct: Optional[DictionaryObject] = None) -> None:
+    def __init__(self, dct: DictionaryObject | None = None) -> None:
         DictionaryObject.__init__(self)
         if dct:
             self.update(dct)
@@ -858,9 +950,9 @@ class TreeObject(DictionaryObject):
     def insert_child(
         self,
         child: Any,
-        before: Any,
+        before: IndirectObject | None,
         pdf: PdfWriterProtocol,
-        inc_parent_counter: Optional[Callable[..., Any]] = None,
+        inc_parent_counter: Callable[..., Any] | None = None,
     ) -> IndirectObject:
         if inc_parent_counter is None:
             inc_parent_counter = self.inc_parent_counter_default
@@ -868,7 +960,6 @@ class TreeObject(DictionaryObject):
         assert child.indirect_reference is not None, "mypy"
         child_reference: IndirectObject = child.indirect_reference
 
-        prev: Optional[DictionaryObject]
         if "/First" not in self:  # no child yet
             self[NameObject("/First")] = child_reference
             self[NameObject("/Count")] = NumberObject(0)
@@ -880,38 +971,64 @@ class TreeObject(DictionaryObject):
             if "/Prev" in child_obj:
                 del child_obj["/Prev"]
             return child_reference
-        prev = cast("DictionaryObject", self["/Last"])
-
-        visited: set[int] = set()
-        while prev.indirect_reference != before:
-            prev_id = id(prev)
-            if prev_id in visited:
-                raise LimitReachedError("Detected cycle in tree structure.")
-            visited.add(prev_id)
-            if "/Next" in prev:
-                prev = cast("TreeObject", prev["/Next"])
-                continue
-
-            # append at the end
-            prev[NameObject("/Next")] = cast("TreeObject", child_reference)
-            child_obj[NameObject("/Prev")] = prev.indirect_reference
-            child_obj[NameObject("/Parent")] = self.indirect_reference
-            if "/Next" in child_obj:
-                del child_obj["/Next"]
-            self[NameObject("/Last")] = child_reference
-            inc_parent_counter(self, child_obj.get("/Count", 1))
-            return child_reference
-        try:  # insert as first or in the middle
-            assert isinstance(prev["/Prev"], DictionaryObject)
-            prev["/Prev"][NameObject("/Next")] = child_reference
-            child_obj[NameObject("/Prev")] = prev["/Prev"]
-        except Exception:  # it means we are inserting in first position
-            child_obj.pop("/Next", None)
-        child_obj[NameObject("/Next")] = prev
-        prev[NameObject("/Prev")] = child_reference
         child_obj[NameObject("/Parent")] = self.indirect_reference
+
+        if before is not None:
+            # The children are linked from /First to /Last by /Next (ISO 32000-2:2020, 12.3.3).
+            previous: DictionaryObject | None = None
+            node = cast("DictionaryObject", self["/First"])
+            visited: set[int] = set()
+            while True:
+                if id(node) in visited:
+                    raise LimitReachedError("Detected cycle in tree structure.")
+                visited.add(id(node))
+                if node.indirect_reference == before:
+                    self._link_child_before(
+                        child_obj=child_obj, child_reference=child_reference, previous=previous, node=node
+                    )
+                    inc_parent_counter(self, child_obj.get("/Count", 1))
+                    return child_reference
+                if "/Next" not in node:
+                    break
+                previous = node
+                node = cast("DictionaryObject", node["/Next"])
+            # `before` is no child of this node: append at the end.
+
+        last = cast("DictionaryObject", self["/Last"])
+        visited = set()
+        while "/Next" in last:
+            if id(last) in visited:
+                raise LimitReachedError("Detected cycle in tree structure.")
+            visited.add(id(last))
+            last = cast("DictionaryObject", last["/Next"])
+        last[NameObject("/Next")] = child_reference
+        child_obj[NameObject("/Prev")] = last.indirect_reference
+        child_obj.pop("/Next", None)
+        self[NameObject("/Last")] = child_reference
         inc_parent_counter(self, child_obj.get("/Count", 1))
         return child_reference
+
+    def _link_child_before(
+        self,
+        *,
+        child_obj: DictionaryObject,
+        child_reference: IndirectObject,
+        previous: DictionaryObject | None,
+        node: DictionaryObject,
+    ) -> None:
+        """
+        Link ``child_obj`` into the list of children directly in front of ``node``.
+
+        ``previous`` is the child in front of ``node``, or None if ``node`` is the first child.
+        """
+        if previous is None:
+            self[NameObject("/First")] = child_reference
+            child_obj.pop("/Prev", None)
+        else:
+            previous[NameObject("/Next")] = child_reference
+            child_obj[NameObject("/Prev")] = previous.indirect_reference
+        child_obj[NameObject("/Next")] = node.indirect_reference
+        node[NameObject("/Prev")] = child_reference
 
     def _remove_node_from_tree(
         self, *, previous: Any, previous_reference: Any, current: Any, last: Any
@@ -958,8 +1075,8 @@ class TreeObject(DictionaryObject):
         found = False
         previous_reference = None
         previous = None
-        current_reference: Optional[Any] = self["/First"]
-        current: Optional[dict[str, Any]] = current_reference.get_object()  # type: ignore[union-attr]
+        current_reference: Any | None = self["/First"]
+        current: dict[str, Any] | None = current_reference.get_object()  # type: ignore[union-attr]
         last_reference = self["/Last"]
         last = last_reference.get_object()
         visited: set[int] = set()
@@ -1024,26 +1141,107 @@ def _reset_node_tree_relationship(child_obj: Any) -> None:
         del child_obj[NameObject("/Prev")]
 
 
-class _FontFileCharacterMap(NamedTuple):
-    """The character map pypdf._cmap derived from an embedded font program. See #4156."""
+def _iter_name_tree(
+    tree: DictionaryObject, on_revisit: Callable[[], None] | None = None
+) -> Iterator[tuple[Any, int]]:
+    """
+    Yield the nodes of a name tree in key order, each object once, without changing it.
 
-    digest: bytes
-    """SHA-256 digest of the decoded font data the map was derived from."""
-    map_dict: dict[Any, Any]
-    int_entry: list[int]
+    Each node comes with its depth, the number of /Kids entries followed from
+    *tree* to reach it. A node that is reached again, as in a cycle, is skipped;
+    a dictionary is also reported to *on_revisit*.
+
+    The nodes are not checked: a node can be any object, and a /Kids entry
+    that is not an array is ignored here, so that callers can report both.
+
+    The tree may share arrays between nodes. A /Kids array shared by several
+    nodes is only walked once, and a leaf whose /Names array was already
+    yielded with another leaf is skipped. So the work is linear in the number
+    of distinct nodes and arrays.
+    """
+    # A depth-first walk in pre-order: a node comes before its kids, and all nodes
+    # below a kid come before the next kid, so the leaves come in key order.
+    # There is one iterator per level, from the root down to the current node, so
+    # the nodes still to visit take memory proportional to the depth of the tree,
+    # not to the number of siblings.
+    levels: list[Iterator[Any]] = [iter((tree,))]
+    exhausted = object()
+    visited: set[int] = set()
+    while levels:
+        entry: Any = next(levels[-1], exhausted)
+        if entry is exhausted:
+            levels.pop()
+            continue
+        depth = len(levels) - 1
+        node = entry.get_object()
+        if id(node) in visited:
+            if on_revisit is not None and isinstance(node, DictionaryObject):
+                on_revisit()
+            continue
+        visited.add(id(node))
+        if not isinstance(node, DictionaryObject):
+            yield node, depth
+            continue
+        names = node.get("/Names", NullObject()).get_object()
+        if not isinstance(names, ArrayObject):
+            yield node, depth
+        elif id(names) not in visited:
+            visited.add(id(names))
+            yield node, depth
+        kids = node.get("/Kids", NullObject()).get_object()
+        if isinstance(kids, ArrayObject) and id(kids) not in visited:
+            visited.add(id(kids))
+            levels.append(iter(kids))
+
+
+def _flatten_name_tree(tree: DictionaryObject, *, maximum_entries: int | None = None) -> ArrayObject:
+    """
+    Turn a name tree into a single node holding all its names, in place.
+
+    A node holds either /Kids or /Names (ISO 32000-2, 7.9.6), so a name added
+    next to /Kids would be ignored by readers. A /Names array shared by several
+    nodes is only copied once.
+
+    Args:
+        tree: The name tree root to flatten.
+        maximum_entries: Optional maximum number of name/value pairs. When set,
+            raise ``LimitReachedError`` before adding a pair that would exceed it.
+    """
+    names = ArrayObject()
+    remaining_entries = maximum_entries if maximum_entries is not None else sys.maxsize
+    for node, _ in _iter_name_tree(tree):
+        if not isinstance(node, DictionaryObject):
+            continue
+        node_names = node.get("/Names", NullObject()).get_object()
+        if not isinstance(node_names, ArrayObject):
+            continue
+        remaining_entries -= (len(node_names) // 2)
+        if remaining_entries < 0:
+            raise LimitReachedError("Maximum name tree entry limit reached.")
+        names.extend(node_names)
+    tree.pop(NameObject("/Kids"), None)
+    tree.pop(NameObject("/Limits"), None)
+    tree[NameObject("/Names")] = names
+    return names
+
+
+class _FontFileEncoding(NamedTuple):
+    """The encoding pypdf._cmap derived from an embedded font program. See #4156."""
+    digest: bytes  # SHA-256 digest of the decoded font data the encoding was derived from
+    embedded_font_encoding: dict[int, str]
 
 
 class StreamObject(DictionaryObject):
-    _font_file_character_map: Optional[_FontFileCharacterMap] = None
+    _font_file_encoding: _FontFileEncoding | None = None
     """
-    The character map pypdf._cmap derived from this stream as an embedded font program. Parsing a CFF font
-    program with fontTools is expensive, and the same program is reached from every font resource and page
+    The encoding pypdf._cmap derived from this stream as an embedded font program. Parsing a font program
+    with fontTools is expensive, and the same program is reached from every font resource and page
     referencing it. See #4156.
     """
 
     def __init__(self) -> None:
         self._data: bytes = b""
-        self.decoded_self: Optional[DecodedStreamObject] = None
+        self.decoded_self: DecodedStreamObject | None = None
 
     def replicate(
         self,
@@ -1062,6 +1260,8 @@ class StreamObject(DictionaryObject):
                 self.decoded_self = cast(
                     "DecodedStreamObject", decoded_self.replicate(pdf_dest)
                 )
+        except MemoryError:  # pragma: no cover  # TODO: BLE001
+            raise
         except Exception:
             pass
         for k, v in self.items():
@@ -1075,7 +1275,7 @@ class StreamObject(DictionaryObject):
         src: DictionaryObject,
         pdf_dest: PdfWriterProtocol,
         force_duplicate: bool,
-        ignore_fields: Optional[Sequence[Union[str, int]]],
+        ignore_fields: Sequence[str | int] | None,
         visited: set[tuple[int, int]],
     ) -> None:
         """
@@ -1098,6 +1298,8 @@ class StreamObject(DictionaryObject):
                     "DecodedStreamObject",
                     decoded_self.clone(pdf_dest, force_duplicate, ignore_fields),
                 )
+        except MemoryError:  # pragma: no cover  # TODO: BLE001
+            raise
         except Exception:
             pass
         super()._clone(src, pdf_dest, force_duplicate, ignore_fields, visited)
@@ -1124,13 +1326,7 @@ class StreamObject(DictionaryObject):
         data += self.get_data()
         return data
 
-    def write_to_stream(
-        self, stream: StreamType, encryption_key: Union[str, bytes, None] = None
-    ) -> None:
-        if encryption_key is not None:  # deprecated
-            deprecation_no_replacement(
-                "the encryption_key parameter of write_to_stream", "5.0.0"
-            )
+    def write_to_stream(self, stream: StreamType) -> None:
         self[NameObject(StreamAttributes.LENGTH)] = NumberObject(len(self._data))
         DictionaryObject.write_to_stream(self, stream)
         del self[StreamAttributes.LENGTH]
@@ -1142,7 +1338,7 @@ class StreamObject(DictionaryObject):
     def initialize_from_dictionary(
         data: dict[str, Any]
     ) -> Union["EncodedStreamObject", "DecodedStreamObject"]:
-        retval: Union[EncodedStreamObject, DecodedStreamObject]
+        retval: EncodedStreamObject | DecodedStreamObject
         if StreamAttributes.FILTER in data:
             retval = EncodedStreamObject()
         else:
@@ -1160,7 +1356,7 @@ class StreamObject(DictionaryObject):
         if StreamAttributes.FILTER in self:
             f = self[StreamAttributes.FILTER]
             if isinstance(f, ArrayObject):
-                f = ArrayObject([NameObject(FT.FLATE_DECODE), *f])
+                f = ArrayObject([NameObject(FilterTypes.FLATE_DECODE), *f])
                 try:
                     params = ArrayObject(
                         [NullObject(), *self.get(StreamAttributes.DECODE_PARMS, ArrayObject())]
@@ -1171,12 +1367,12 @@ class StreamObject(DictionaryObject):
                         [NullObject(), self.get(StreamAttributes.DECODE_PARMS, ArrayObject())]
                     )
             else:
-                f = ArrayObject([NameObject(FT.FLATE_DECODE), f])
+                f = ArrayObject([NameObject(FilterTypes.FLATE_DECODE), f])
                 params = ArrayObject(
                     [NullObject(), self.get(StreamAttributes.DECODE_PARMS, NullObject())]
                 )
         else:
-            f = NameObject(FT.FLATE_DECODE)
+            f = NameObject(FilterTypes.FLATE_DECODE)
             params = None
         retval = EncodedStreamObject()
         retval.update(self)
@@ -1186,7 +1382,7 @@ class StreamObject(DictionaryObject):
         retval._data = FlateDecode.encode(self._data, level)
         return retval
 
-    def decode_as_image(self, pillow_parameters: Union[dict[str, Any], None] = None) -> Any:
+    def decode_as_image(self, pillow_parameters: dict[str, Any] | None = None) -> Any:
         """
         Try to decode the stream object as an image
 
@@ -1229,7 +1425,23 @@ class DecodedStreamObject(StreamObject):
 
 class EncodedStreamObject(StreamObject):
     def __init__(self) -> None:
-        self.decoded_self: Optional[DecodedStreamObject] = None
+        self.decoded_self: DecodedStreamObject | None = None
+
+    def hash_value_data(self) -> bytes:
+        # Hash the encoded bytes instead of the decoded data: decoding is slow,
+        # it keeps a decoded copy of every stream in memory, and it fails for
+        # streams that cannot be decoded.
+        #
+        # Streams with equal dictionaries and equal encoded bytes still get the
+        # same hash, so PdfWriter.compress_identical_objects() merges them.
+        # Streams whose decoded data is equal but whose encoded bytes differ,
+        # for example the same data compressed with two zlib levels, now get
+        # different hashes and are no longer merged. The output stays correct;
+        # it is only not as small as it could be. If users want maximum
+        # compression at the cost of execution time, a parameter such as
+        # compare_decoded_streams of compress_identical_objects() could add
+        # back the comparison of the decoded data.
+        return DictionaryObject.hash_value_data(self) + self._data
 
     # This overrides the parent method
     def get_data(self) -> bytes:
@@ -1252,7 +1464,7 @@ class EncodedStreamObject(StreamObject):
     def set_data(self, data: bytes) -> None:
         from ..filters import FlateDecode  # noqa: PLC0415
 
-        if self.get(StreamAttributes.FILTER, "") in (FT.FLATE_DECODE, [FT.FLATE_DECODE]):
+        if self.get(StreamAttributes.FILTER, "") in (FilterTypes.FLATE_DECODE, [FilterTypes.FLATE_DECODE]):
             if not isinstance(data, bytes):
                 raise TypeError("Data must be bytes")
             if self.decoded_self is None:
@@ -1295,7 +1507,7 @@ class ContentStream(DecodedStreamObject):
         self,
         stream: Any,
         pdf: Any,
-        forced_encoding: Union[str, list[str], dict[int, str], None] = None,
+        forced_encoding: str | list[str] | dict[int, str] | None = None,
     ) -> None:
         self.pdf = pdf
         self._operations: list[tuple[Any, bytes]] = []
@@ -1365,14 +1577,14 @@ class ContentStream(DecodedStreamObject):
                 self.decoded_self = cast(
                     "DecodedStreamObject", decoded_self.replicate(pdf_dest)
                 )
+        except MemoryError:  # pragma: no cover  # TODO: BLE001
+            raise
         except Exception:
             pass
         for k, v in self.items():
             d__[k.replicate(pdf_dest)] = (
                 v.replicate(pdf_dest) if hasattr(v, "replicate") else v
             )
-        return d__
-        d__.set_data(self._data)
         d__.pdf = pdf_dest
         d__._operations = list(self._operations)
         d__.forced_encoding = self.forced_encoding
@@ -1382,7 +1594,7 @@ class ContentStream(DecodedStreamObject):
         self,
         pdf_dest: Any,
         force_duplicate: bool = False,
-        ignore_fields: Optional[Sequence[Union[str, int]]] = (),
+        ignore_fields: Sequence[str | int] | None = (),
     ) -> "ContentStream":
         """
         Clone object into pdf_dest.
@@ -1399,6 +1611,8 @@ class ContentStream(DecodedStreamObject):
         try:
             if self.indirect_reference.pdf == pdf_dest and not force_duplicate:  # type: ignore[union-attr]
                 return self
+        except MemoryError:  # pragma: no cover  # TODO: BLE001
+            raise
         except Exception:
             pass
 
@@ -1419,7 +1633,7 @@ class ContentStream(DecodedStreamObject):
         src: DictionaryObject,
         pdf_dest: PdfWriterProtocol,
         force_duplicate: bool,
-        ignore_fields: Optional[Sequence[Union[str, int]]],
+        ignore_fields: Sequence[str | int] | None,
         visited: set[tuple[int, int]],
     ) -> None:
         """
@@ -1443,10 +1657,10 @@ class ContentStream(DecodedStreamObject):
     @staticmethod
     def _check_limits(
             *,
-            remaining_elements: Optional[int] = None,
+            remaining_elements: int | None = None,
             parsing_budget: StreamParsingBudget,
             token_decrement: int
-    ) -> Optional[int]:
+    ) -> int | None:
         if remaining_elements is not None:
             remaining_elements -= 1
             if remaining_elements < 0:
@@ -1459,9 +1673,30 @@ class ContentStream(DecodedStreamObject):
     def _parse_content_stream(self, stream: StreamType) -> None:
         # 7.8.2 Content Streams
         stream.seek(0, 0)
-        operands: list[Union[int, str, PdfObject]] = []
+        data = stream.read()
+        position = 0
+        operands: list[int | str | PdfObject] = []
         parsing_budget = StreamParsingBudget(remaining_budget=get_configuration().stream_parsing_work_maximum_count)
         while True:
+            match = _CONTENT_STREAM_SIMPLE_TOKEN.match(data, position)
+            if match is not None:
+                self._check_limits(parsing_budget=parsing_budget, token_decrement=1)
+                position = match.end()
+                float_value, int_value, name, operator = match.groups()
+                if operator is not None:
+                    self._operations.append((operands, operator))
+                    operands = []
+                # Only valid numbers are matched, thus skip the error handling
+                # of the constructors, which is costly for millions of numbers.
+                elif float_value is not None:
+                    operands.append(float.__new__(FloatObject, float_value))
+                elif int_value is not None:
+                    operands.append(int.__new__(NumberObject, int_value))
+                else:
+                    operands.append(NameObject(name.decode()))
+                continue
+
+            stream.seek(position, 0)
             peek = read_non_whitespace(stream)
             if peek in (b"", 0):
                 break
@@ -1475,7 +1710,9 @@ class ContentStream(DecodedStreamObject):
                     # mechanism is required, of course... thanks buddy...
                     assert operands == []
                     self._check_limits(parsing_budget=parsing_budget, token_decrement=2)
-                    ii = self._read_inline_image(stream, parsing_budget=parsing_budget)
+
+                    from ._image_inline import read_inline_image  # noqa: PLC0415
+                    ii = read_inline_image(content_stream=self, stream=stream, parsing_budget=parsing_budget)
                     self._operations.append((ii, b"INLINE IMAGE"))
                 else:
                     self._check_limits(parsing_budget=parsing_budget, token_decrement=1)
@@ -1492,106 +1729,7 @@ class ContentStream(DecodedStreamObject):
             else:
                 self._check_limits(parsing_budget=parsing_budget, token_decrement=1)
                 operands.append(read_object(stream, None, self.forced_encoding, parsing_budget=parsing_budget))
-
-    def _read_inline_image(self, stream: StreamType, parsing_budget: StreamParsingBudget) -> dict[str, Any]:
-        # begin reading just after the "BI" - begin image
-        # first read the dictionary of settings.
-        settings = DictionaryObject()
-        remaining_count: Optional[int] = get_configuration().dictionary_maximum_element_count
-        while True:
-            tok = read_non_whitespace(stream)
-            if not tok:
-                raise PdfReadError("Unexpected end of stream.")
-            stream.seek(-1, 1)
-            if tok == b"I":
-                # "ID" - begin of image data
-                break
-            remaining_count = self._check_limits(
-                remaining_elements=remaining_count, parsing_budget=parsing_budget, token_decrement=2
-            )
-
-            key = read_object(stream, self.pdf, parsing_budget=parsing_budget)
-            _ = read_non_whitespace(stream)
-            stream.seek(-1, 1)
-            value = read_object(stream, self.pdf, parsing_budget=parsing_budget)
-            settings[key] = value
-        # left at beginning of ID
-        tmp = stream.read(3)
-        assert tmp[:2] == b"ID"
-        filtr = settings.get("/F", settings.get("/Filter", "not set"))
-        savpos = stream.tell()
-        if isinstance(filtr, list):
-            filtr = filtr[0] if filtr else "not set"  # used forencoding
-        if not isinstance(filtr, str):
-            # A valid filter is a name or an array of names; anything else
-            # cannot match the abbreviations below, so treat it as unfiltered.
-            filtr = "not set"
-        if "AHx" in filtr or "ASCIIHexDecode" in filtr:
-            data = extract_inline__ascii_hex_decode(stream)
-        elif "A85" in filtr or "ASCII85Decode" in filtr:
-            data = extract_inline__ascii85_decode(stream)
-        elif "RL" in filtr or "RunLengthDecode" in filtr:
-            data = extract_inline__run_length_decode(stream)
-        elif "DCT" in filtr or "DCTDecode" in filtr:
-            data = extract_inline__dct_decode(stream)
-        elif filtr == "not set":
-            cs = settings.get("/CS", "")
-            if isinstance(cs, list):
-                cs = cs[0] if cs else ""
-            if not isinstance(cs, str):
-                cs = ""
-            if "RGB" in cs:
-                lcs: float = 3
-            elif "CMYK" in cs:
-                lcs = 4
-            else:
-                bits = settings.get(
-                    "/BPC",
-                    8 if cs in {"/I", "/G", "/Indexed", "/DeviceGray"} else -1,
-                )
-                if isinstance(bits, (int, float)) and bits > 0:
-                    lcs = bits / 8.0
-                else:
-                    data = extract_inline_default(stream)
-                    lcs = -1
-            width = settings.get("/W")
-            height = settings.get("/H")
-            if lcs > 0 and isinstance(width, int) and isinstance(height, int):
-                data = stream.read(ceil(width * lcs) * height)
-            elif lcs > 0:
-                # Without usable dimensions the raw sample length is unknown;
-                # fall back to scanning for the `EI` marker.
-                data = extract_inline_default(stream)
-            # Move to the `EI` if possible.
-            ei = read_non_whitespace(stream)
-            stream.seek(-1, 1)
-        else:
-            data = extract_inline_default(stream)
-
-        ei = stream.read(3)
-        # An `EI` at the very end of the stream yields only two bytes; rewinding
-        # unconditionally would step back into the marker (#3468).
-        if len(ei) == 3:
-            stream.seek(-1, 1)
-        ei_trailing = ei[2:3]
-        if ei[:2] != b"EI" or (ei_trailing != b"" and ei_trailing not in WHITESPACES):
-            # Deal with wrong/missing `EI` tags. Example: Wrong dimensions specified above.
-            stream.seek(savpos, 0)
-            data = extract_inline_default(stream)
-            ei = stream.read(3)
-            if len(ei) == 3:
-                stream.seek(-1, 1)
-            ei_trailing = ei[2:3]
-            if ei[:2] != b"EI" or (
-                ei_trailing != b"" and ei_trailing not in WHITESPACES
-            ):  # pragma: no cover
-                # Check the same condition again. This should never fail as
-                # edge cases are covered by `extract_inline_default` above,
-                # but check this to make sure that we are behind the `EI` afterwards.
-                raise PdfStreamError(
-                    f"Could not extract inline image, even using fallback. Expected 'EI', got {ei!r}"
-                )
-        return {"settings": settings, "data": data}
+            position = stream.tell()
 
     # This overrides the parent method
     def get_data(self) -> bytes:
@@ -1641,11 +1779,26 @@ class ContentStream(DecodedStreamObject):
 
     # This overrides the parent method
     def write_to_stream(
-        self, stream: StreamType, encryption_key: Union[str, bytes, None] = None
+        self, stream: StreamType, encryption_key: str | bytes | None = None
     ) -> None:
+        """
+        Write the content stream to the stream.
+
+        Args:
+            stream: The stream to write to.
+            encryption_key: Ignored. The writer encrypts the objects before it
+                writes them.
+
+        .. deprecated:: 7.2.0
+            The ``encryption_key`` parameter is deprecated and will be removed
+            in pypdf 8.0.0. It has no effect.
+
+        """
+        if encryption_key is not None:
+            deprecate_no_replacement("The encryption_key parameter of ContentStream.write_to_stream()", "8.0.0")
         if not self._data and self._operations:
             self.get_data()  # this ensures ._data is rebuilt
-        super().write_to_stream(stream, encryption_key)
+        super().write_to_stream(stream)
 
 
 # Bound comment scanning without consuming Python recursion depth.
@@ -1654,10 +1807,10 @@ _MAX_LEADING_COMMENTS = 1000
 
 def read_object(  # noqa: PLR0911
     stream: StreamType,
-    pdf: Optional[PdfReaderProtocol],
-    forced_encoding: Union[str, list[str], dict[int, str], None] = None,
+    pdf: PdfReaderProtocol | None,
+    forced_encoding: str | list[str] | dict[int, str] | None = None,
     *,
-    parsing_budget: Optional[StreamParsingBudget] = None,
+    parsing_budget: StreamParsingBudget | None = None,
 ) -> PdfObject:
     """
     Read the next object from the stream.
@@ -1744,28 +1897,20 @@ class Field(TreeObject):
         )
         self.indirect_reference = data.indirect_reference
         for attr in field_attributes:
-            try:
+            with contextlib.suppress(KeyError):
                 self[NameObject(attr)] = data[attr]
-            except KeyError:
-                pass
         if isinstance(self.get("/V"), EncodedStreamObject):
-            d = cast(EncodedStreamObject, self[NameObject("/V")]).get_data()
-            if isinstance(d, bytes):
-                d_str = d.decode()
-            elif d is None:
-                d_str = ""
-            else:
-                raise Exception("Should never happen")
-            self[NameObject("/V")] = TextStringObject(d_str)
+            value = cast(EncodedStreamObject, self[NameObject("/V")]).get_data()
+            self[NameObject("/V")] = TextStringObject(value.decode())
 
     # TABLE 8.69 Entries common to all field dictionaries
     @property
-    def field_type(self) -> Optional[NameObject]:
+    def field_type(self) -> NameObject | None:
         """Read-only property accessing the type of this field."""
         return self.get(FieldDictionaryAttributes.FT)
 
     @property
-    def parent(self) -> Optional[DictionaryObject]:
+    def parent(self) -> DictionaryObject | None:
         """Read-only property accessing the parent of this field."""
         return self.get(FieldDictionaryAttributes.Parent)
 
@@ -1775,17 +1920,17 @@ class Field(TreeObject):
         return self.get(FieldDictionaryAttributes.Kids)
 
     @property
-    def name(self) -> Optional[str]:
+    def name(self) -> str | None:
         """Read-only property accessing the name of this field."""
         return self.get(FieldDictionaryAttributes.T)
 
     @property
-    def alternate_name(self) -> Optional[str]:
+    def alternate_name(self) -> str | None:
         """Read-only property accessing the alternate name of this field."""
         return self.get(FieldDictionaryAttributes.TU)
 
     @property
-    def mapping_name(self) -> Optional[str]:
+    def mapping_name(self) -> str | None:
         """
         Read-only property accessing the mapping name of this field.
 
@@ -1795,7 +1940,7 @@ class Field(TreeObject):
         return self.get(FieldDictionaryAttributes.TM)
 
     @property
-    def flags(self) -> Optional[int]:
+    def flags(self) -> int | None:
         """
         Read-only property accessing the field flags, specifying various
         characteristics of the field (see Table 8.70 of the PDF 1.7 reference).
@@ -1803,7 +1948,7 @@ class Field(TreeObject):
         return self.get(FieldDictionaryAttributes.Ff)
 
     @property
-    def value(self) -> Optional[Any]:
+    def value(self) -> Any | None:
         """
         Read-only property accessing the value of this field.
 
@@ -1812,12 +1957,12 @@ class Field(TreeObject):
         return self.get(FieldDictionaryAttributes.V)
 
     @property
-    def default_value(self) -> Optional[Any]:
+    def default_value(self) -> Any | None:
         """Read-only property accessing the default value of this field."""
         return self.get(FieldDictionaryAttributes.DV)
 
     @property
-    def additional_actions(self) -> Optional[DictionaryObject]:
+    def additional_actions(self) -> DictionaryObject | None:
         """
         Read-only property accessing the additional actions dictionary.
 
@@ -1835,8 +1980,12 @@ class Destination(TreeObject):
 
     Args:
         title: Title of this destination.
-        page: Reference to the page of this destination. Should
-            be an instance of :class:`IndirectObject<pypdf.generic.IndirectObject>`.
+        page: The page of this destination: an
+            :class:`IndirectObject<pypdf.generic.IndirectObject>` referring to the
+            page object, or a page number in a remote or embedded go-to action
+            (ISO 32000-2:2020, 12.3.2.2). A page dictionary is valid in neither
+            case, so a page object is replaced by its indirect reference, and a
+            dictionary without one by null.
         fit: How the destination is displayed.
 
     Raises:
@@ -1844,9 +1993,7 @@ class Destination(TreeObject):
 
     """
 
-    node: Optional[
-        DictionaryObject
-    ] = None  # node provide access to the original Object
+    node: DictionaryObject | None = None  # node provide access to the original Object
 
     def remove_from_tree(self) -> None:
         """
@@ -1867,14 +2014,17 @@ class Destination(TreeObject):
 
     def __init__(
         self,
-        title: Union[str, bytes],
-        page: Union[NumberObject, IndirectObject, NullObject, DictionaryObject],
+        title: str | bytes,
+        page: NumberObject | IndirectObject | NullObject | DictionaryObject,
         fit: Fit,
     ) -> None:
         self._filtered_children: list[Any] = []  # used in PdfWriter
 
         typ = fit.fit_type
         args = fit.fit_args
+
+        if isinstance(page, DictionaryObject):
+            page = self._get_page_reference(title, page)
 
         DictionaryObject.__init__(self)
         self[NameObject("/Title")] = TextStringObject(title)
@@ -1891,41 +2041,58 @@ class Destination(TreeObject):
                 args.append(NumberObject(0.0))
             # surplus arguments are ignored rather than failing the unpacking
             (
-                self[NameObject(TA.LEFT)],
-                self[NameObject(TA.TOP)],
+                self[NameObject(TypArguments.LEFT)],
+                self[NameObject(TypArguments.TOP)],
                 self[NameObject("/Zoom")],
             ) = args[:3]
         elif len(args) == 0:
             pass
-        elif typ == TF.FIT_R:
+        elif typ == TypFitArguments.FIT_R:
             if len(args) == 4:  # a wrong number of arguments degrades to null
                 (
-                    self[NameObject(TA.LEFT)],
-                    self[NameObject(TA.BOTTOM)],
-                    self[NameObject(TA.RIGHT)],
-                    self[NameObject(TA.TOP)],
+                    self[NameObject(TypArguments.LEFT)],
+                    self[NameObject(TypArguments.BOTTOM)],
+                    self[NameObject(TypArguments.RIGHT)],
+                    self[NameObject(TypArguments.TOP)],
                 ) = args
             else:
                 (
-                    self[NameObject(TA.LEFT)],
-                    self[NameObject(TA.BOTTOM)],
-                    self[NameObject(TA.RIGHT)],
-                    self[NameObject(TA.TOP)],
+                    self[NameObject(TypArguments.LEFT)],
+                    self[NameObject(TypArguments.BOTTOM)],
+                    self[NameObject(TypArguments.RIGHT)],
+                    self[NameObject(TypArguments.TOP)],
                 ) = (NullObject(), NullObject(), NullObject(), NullObject())
-        elif typ in [TF.FIT_H, TF.FIT_BH]:
+        elif typ in [TypFitArguments.FIT_H, TypFitArguments.FIT_BH]:
             try:  # Prefer to be more robust not only to null parameters
-                (self[NameObject(TA.TOP)],) = args
+                (self[NameObject(TypArguments.TOP)],) = args
+            except MemoryError:  # pragma: no cover  # TODO: BLE001
+                raise
             except Exception:
-                (self[NameObject(TA.TOP)],) = (NullObject(),)
-        elif typ in [TF.FIT_V, TF.FIT_BV]:
+                (self[NameObject(TypArguments.TOP)],) = (NullObject(),)
+        elif typ in [TypFitArguments.FIT_V, TypFitArguments.FIT_BV]:
             try:  # Prefer to be more robust not only to null parameters
-                (self[NameObject(TA.LEFT)],) = args
+                (self[NameObject(TypArguments.LEFT)],) = args
+            except MemoryError:  # pragma: no cover  # TODO: BLE001
+                raise
             except Exception:
-                (self[NameObject(TA.LEFT)],) = (NullObject(),)
-        elif typ in [TF.FIT, TF.FIT_B]:
+                (self[NameObject(TypArguments.LEFT)],) = (NullObject(),)
+        elif typ in [TypFitArguments.FIT, TypFitArguments.FIT_B]:
             pass
         else:
             raise PdfReadError(f"Unknown Destination Type: {typ!r}")
+
+    @staticmethod
+    def _get_page_reference(title: str | bytes, page: DictionaryObject) -> IndirectObject | NullObject:
+        """Return the indirect reference of a page dictionary, or null if it has none."""
+        reference: IndirectObject | None = getattr(page, "indirect_reference", None)
+        if reference is not None:
+            return reference
+        logger_warning(
+            "The page of destination %(title)r is not an indirect object; the destination points to null",
+            source=__name__,
+            title=title,
+        )
+        return NullObject()
 
     @property
     def dest_array(self) -> "ArrayObject":
@@ -1938,13 +2105,7 @@ class Destination(TreeObject):
             ]
         )
 
-    def write_to_stream(
-        self, stream: StreamType, encryption_key: Union[str, bytes, None] = None
-    ) -> None:
-        if encryption_key is not None:  # deprecated
-            deprecation_no_replacement(
-                "the encryption_key parameter of write_to_stream", "5.0.0"
-            )
+    def write_to_stream(self, stream: StreamType) -> None:
         stream.write(b"<<\n")
         key = NameObject("/D")
         key.write_to_stream(stream)
@@ -1962,42 +2123,49 @@ class Destination(TreeObject):
         stream.write(b">>")
 
     @property
-    def title(self) -> Optional[str]:
+    def title(self) -> str | None:
         """Read-only property accessing the destination title."""
         return self.get("/Title")
 
     @property
-    def page(self) -> Optional[IndirectObject]:
-        """Read-only property accessing the IndirectObject of the destination page."""
+    def page(self) -> NumberObject | IndirectObject | NullObject | None:
+        """
+        Read-only property accessing the page of the destination.
+
+        This is what the destination array holds first: usually the indirect
+        reference to the page object; a page number in a remote or embedded
+        go-to action, or for a page that is added to a writer later; or
+        NullObject if the destination has no valid page.
+        """
         return self.get("/Page")
 
     @property
-    def typ(self) -> Optional[str]:
+    def typ(self) -> str | None:
         """Read-only property accessing the destination type."""
         return self.get("/Type")
 
     @property
-    def zoom(self) -> Optional[int]:
+    def zoom(self) -> int | None:
         """Read-only property accessing the zoom factor."""
         return self.get("/Zoom", None)
 
     @property
-    def left(self) -> Optional[FloatObject]:
+    def left(self) -> FloatObject | None:
         """Read-only property accessing the left horizontal coordinate."""
         return self.get("/Left", None)
 
     @property
-    def right(self) -> Optional[FloatObject]:
+    def right(self) -> FloatObject | None:
         """Read-only property accessing the right horizontal coordinate."""
         return self.get("/Right", None)
 
     @property
-    def top(self) -> Optional[FloatObject]:
+    def top(self) -> FloatObject | None:
         """Read-only property accessing the top vertical coordinate."""
         return self.get("/Top", None)
 
     @property
-    def bottom(self) -> Optional[FloatObject]:
+    def bottom(self) -> FloatObject | None:
         """Read-only property accessing the bottom vertical coordinate."""
         return self.get("/Bottom", None)
 
@@ -2010,7 +2178,7 @@ class Destination(TreeObject):
         )
 
     @property
-    def font_format(self) -> Optional[OutlineFontFlag]:
+    def font_format(self) -> OutlineFontFlag | None:
         """
         Read-only property accessing the font type.
 
@@ -2019,7 +2187,7 @@ class Destination(TreeObject):
         return OutlineFontFlag(self.get("/F", 0))
 
     @property
-    def outline_count(self) -> Optional[int]:
+    def outline_count(self) -> int | None:
         """
         Read-only property accessing the outline count.
 
