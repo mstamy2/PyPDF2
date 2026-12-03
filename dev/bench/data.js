@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796287192298,
+  "lastUpdate": 1796308628329,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -134183,6 +134183,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.08807242832896936",
             "extra": "mean: 659.8950537999968 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "96178532+stefan6419846@users.noreply.github.com",
+            "name": "Stefan",
+            "username": "stefan6419846"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1a36fb58e09bce7cc1ea14c0060a06e8300229d0",
+          "message": "DEV: Pin pypy3.12-v8.0.1 for Pillow (#4584)",
+          "timestamp": "2026-12-03T15:29:01+01:00",
+          "tree_id": "e3aaaed33600c58a49943313eb85136b98eca92e",
+          "url": "https://github.com/py-pdf/pypdf/commit/1a36fb58e09bce7cc1ea14c0060a06e8300229d0"
+        },
+        "date": 1796308612085,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 7.769436234789442,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0013357924074761489",
+            "extra": "mean: 128.70946742857217 msec\nrounds: 7"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 22.114398951104384,
+            "unit": "iter/sec",
+            "range": "stddev: 0.002413193938414372",
+            "extra": "mean: 45.21940669565701 msec\nrounds: 23"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.3620126846422437,
+            "unit": "iter/sec",
+            "range": "stddev: 0.011707817383845971",
+            "extra": "mean: 2.7623341458000086 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 22.181099035353313,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004691204979915812",
+            "extra": "mean: 45.08342884210342 msec\nrounds: 19"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.14772622782911066,
+            "unit": "iter/sec",
+            "range": "stddev: 0.031029698607201492",
+            "extra": "mean: 6.7692786494000075 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.5764101421051717,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0031304436384008696",
+            "extra": "mean: 634.3526809999958 msec\nrounds: 5"
           }
         ]
       }
