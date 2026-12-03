@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796332177452,
+  "lastUpdate": 1796332303835,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -184081,6 +184081,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.040248842727674025",
             "extra": "mean: 524.4395672000053 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "33645481+DicksonWu654@users.noreply.github.com",
+            "name": "Dickson Wu",
+            "username": "DicksonWu654"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ba985b88ea95a9536dc23f8fcc435b17530ea321",
+          "message": "BUG: Key cloned objects by object number and generation (#4551)\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T22:07:10+01:00",
+          "tree_id": "db8d82d1bf707e5def6c2f5de874e89e6a251cc2",
+          "url": "https://github.com/py-pdf/pypdf/commit/ba985b88ea95a9536dc23f8fcc435b17530ea321"
+        },
+        "date": 1796332287388,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 37.5332829429781,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00979158855502189",
+            "extra": "mean: 26.64301978378059 msec\nrounds: 37"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 31.933377631463117,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009695681300306723",
+            "extra": "mean: 31.3151966428608 msec\nrounds: 28"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.2164749861232367,
+            "unit": "iter/sec",
+            "range": "stddev: 0.027708715641275142",
+            "extra": "mean: 822.0473182000092 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 36.999166978992044,
+            "unit": "iter/sec",
+            "range": "stddev: 0.014956505913655702",
+            "extra": "mean: 27.027635529410578 msec\nrounds: 51"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.33390703421271356,
+            "unit": "iter/sec",
+            "range": "stddev: 0.027786037009685568",
+            "extra": "mean: 2.994845563400008 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.1874731774003933,
+            "unit": "iter/sec",
+            "range": "stddev: 0.04466235657847638",
+            "extra": "mean: 842.1242846000041 msec\nrounds: 5"
           }
         ]
       }
