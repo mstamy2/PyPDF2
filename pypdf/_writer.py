@@ -57,7 +57,7 @@ from ._configuration import get_configuration
 from ._doc_common import DocumentInformation, PdfDocCommon
 from ._encryption import EncryptAlgorithm, Encryption
 from ._page import PageObject, Transformation
-from ._page_labels import nums_clear_range, nums_insert, nums_next
+from ._page_labels import _collect_page_label_nums, nums_clear_range, nums_insert, nums_next
 from ._reader import PdfReader
 from ._utils import (
     StrByteType,
@@ -3747,17 +3747,16 @@ class PdfWriter(PdfDocCommon):
         if start is not None and start != 0:
             new_page_label[NameObject("/St")] = NumberObject(start)
 
-        if NameObject(CatalogAttributes.PAGE_LABELS) not in self._root_object:
+        page_labels_key = NameObject(CatalogAttributes.PAGE_LABELS)
+        page_labels = cast(DictionaryObject, self._root_object.get(page_labels_key, TreeObject()).get_object())
+        if "/Nums" in page_labels:
+            nums = cast(ArrayObject, page_labels["/Nums"])
+        else:
             nums = ArrayObject()
-            nums_insert(NumberObject(0), default_page_label, nums)
-            page_labels = TreeObject()
-            page_labels[NameObject("/Nums")] = nums
-            self._root_object[NameObject(CatalogAttributes.PAGE_LABELS)] = page_labels
-
-        page_labels = cast(
-            TreeObject, self._root_object[NameObject(CatalogAttributes.PAGE_LABELS)]
-        )
-        nums = cast(ArrayObject, page_labels[NameObject("/Nums")])
+            if "/Kids" in page_labels:
+                _collect_page_label_nums(page_labels, nums)
+            if not nums:
+                nums_insert(NumberObject(0), default_page_label, nums)
 
         nums_insert(NumberObject(page_index_from), new_page_label, nums)
         nums_clear_range(NumberObject(page_index_from), page_index_to, nums)
@@ -3765,8 +3764,9 @@ class PdfWriter(PdfDocCommon):
         if next_label_pos != page_index_to + 1 and page_index_to + 1 < len(self.pages):
             nums_insert(NumberObject(page_index_to + 1), default_page_label, nums)
 
+        page_labels.pop(NameObject("/Kids"), None)
         page_labels[NameObject("/Nums")] = nums
-        self._root_object[NameObject(CatalogAttributes.PAGE_LABELS)] = page_labels
+        self._root_object[page_labels_key] = page_labels
 
     def _get_pdf_bytes(self) -> bytes:
         """Write the document into memory and return its bytes."""
