@@ -98,6 +98,24 @@ def test_number2uppercase_letter():
         number2uppercase_letter(-1)
 
 
+def test_index2labels__kid_leaf_missing_nums(caplog: pytest.LogCaptureFixture) -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(72, 72)
+    kid = DictionaryObject(
+        {
+            NameObject("/Limits"): ArrayObject([NumberObject(0), NumberObject(0)]),
+        }
+    )
+    writer.root_object[NameObject("/PageLabels")] = writer._add_object(
+        DictionaryObject({NameObject("/Kids"): ArrayObject([writer._add_object(kid)])})
+    )
+    buf = BytesIO()
+    writer.write(buf)
+    reader = PdfReader(BytesIO(buf.getvalue()))
+    assert index2labels(reader, 1) == ["1"]
+    assert "Page label numbers are not an array: None" in caplog.text
+
+
 def test_get_label_from_nums__letter_style_past_z():
     # Page 28 of an /S /A section is "BB", not "AB". See the module docstring.
     value = DictionaryObject()
