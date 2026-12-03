@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796309695510,
+  "lastUpdate": 1796309798634,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -183685,6 +183685,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.04496930086475384",
             "extra": "mean: 637.0348234000062 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "rahulsingh.ranjan06@gmail.com",
+            "name": "Rahul",
+            "username": "rahul05ranjan"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e875b85e691c6861eb4738c6c67961c9355111a5",
+          "message": "ROB: Raise PdfReadError on invalid xref subsection header (#4521)\n\n* ROB: Raise PdfReadError on invalid xref subsection header\n\nThe first token of a xref subsection header must be an object number.\nWhen it is not (a name on damaged documents), _read_standard_xref_table\nused the value as an int and crashed with a TypeError on num += 1.\nRaise a PdfReadError like the other malformed-xref cases instead.\n\nFixes py-pdf/pypdf#4518\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\n\n* ROB: Recover from an invalid xref subsection header in non-strict mode\n\nAddress the review on the invalid xref subsection header handling:\n\n- Only raise the new PdfReadError in strict mode. In non-strict mode,\n  warn and rebuild the xref table, mirroring how\n  _read_standard_xref_table__handle_size already recovers from an\n  invalid size token: the rebuild rescans objects and trailers, and\n  exhausting the stream makes _read_xref end the chain cleanly.\n  A bare break instead would leave the stream on the invalid token,\n  where the subsequent trailer read fails.\n- Drop the wrong samples marker and the issue link from the test, and\n  describe the intended behavior only.\n- Extend the test to cover both modes: strict raises, non-strict\n  loads the page and logs the warning.\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\n\n* MAINT: Address review remarks on invalid xref subsection header handling\n\n- Wrap the multiline warning message in parentheses.\n- Restore the accidentally removed @pytest.mark.samples marker of\n  test_read_xref__prev_pointing_to_nowhere, which uses SAMPLE_ROOT.\n- Match whole messages in test_read_xref__invalid_subsection_header\n  instead of partial prefixes.\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\n\n* reformat\n\n---------\n\nCo-authored-by: rahul05ranjan <11793455+rahul05ranjan@users.noreply.github.com>\nCo-authored-by: Stefan <96178532+stefan6419846@users.noreply.github.com>",
+          "timestamp": "2026-12-03T15:47:53+01:00",
+          "tree_id": "d99f585bd0b13aafb25765dbfa49e6b641dd8087",
+          "url": "https://github.com/py-pdf/pypdf/commit/e875b85e691c6861eb4738c6c67961c9355111a5"
+        },
+        "date": 1796309785289,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 43.03770076764884,
+            "unit": "iter/sec",
+            "range": "stddev: 0.011943145484269614",
+            "extra": "mean: 23.2354419999986 msec\nrounds: 47"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 30.759711491763813,
+            "unit": "iter/sec",
+            "range": "stddev: 0.027498676928289056",
+            "extra": "mean: 32.51005784848661 msec\nrounds: 33"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.491318334310712,
+            "unit": "iter/sec",
+            "range": "stddev: 0.029515511681053593",
+            "extra": "mean: 670.5476469999951 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 42.16506411842809,
+            "unit": "iter/sec",
+            "range": "stddev: 0.015227439106517202",
+            "extra": "mean: 23.716316360656347 msec\nrounds: 61"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.40117945070343786,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02605547837618385",
+            "extra": "mean: 2.4926501051999934 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.557536815485237,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03893437719077701",
+            "extra": "mean: 642.0393984000043 msec\nrounds: 5"
           }
         ]
       }
