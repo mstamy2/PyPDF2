@@ -55,6 +55,41 @@ from .test_images import image_similarity
 GHOSTSCRIPT_BINARY = shutil.which("gs")
 
 
+def _generation_collision_pdf() -> BytesIO:
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Refs [5 0 R 5 1 R] >>",
+        5: b"<< /Title (generation zero) >>",
+    }
+    data = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = {}
+    for number, body in objects.items():
+        offsets[number] = len(data)
+        data.extend(f"{number} 0 obj\n".encode())
+        data.extend(body)
+        data.extend(b"\nendobj\n")
+
+    first_xref = len(data)
+    data.extend(b"xref\n0 6\n")
+    for number in range(6):
+        if number in offsets:
+            data.extend(f"{offsets[number]:010d} 00000 n \n".encode())
+        else:
+            data.extend(b"0000000000 65535 f \n")
+    data.extend(b"trailer\n<< /Size 6 /Root 1 0 R >>\n")
+    data.extend(f"startxref\n{first_xref}\n%%EOF\n".encode())
+
+    second_offset = len(data)
+    data.extend(b"5 1 obj\n<< /Title (generation one) >>\nendobj\n")
+    second_xref = len(data)
+    data.extend(b"xref\n0 1\n0000000000 65535 f \n5 1\n")
+    data.extend(f"{second_offset:010d} 00001 n \n".encode())
+    data.extend(f"trailer\n<< /Size 6 /Root 1 0 R /Prev {first_xref} >>\n".encode())
+    data.extend(f"startxref\n{second_xref}\n%%EOF\n".encode())
+    return BytesIO(data)
+
+
 def _get_write_target(convert) -> Any:
     if convert is BytesIO:
         return BytesIO()
@@ -86,6 +121,32 @@ def test_writer_clone():
     writer = PdfWriter(clone_from=src)
     assert len(writer.pages) == 4
     assert isinstance(writer.pages[0], PageObject)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("use_clone_from", [True, False], ids=("clone-from", "append"))
+def test_writer_clone__preserves_object_generation(strict, use_clone_from):
+    reader = PdfReader(_generation_collision_pdf(), strict=strict)
+    source_references = reader.pages[0]["/Refs"]
+    assert [(reference.idnum, reference.generation) for reference in source_references] == [(5, 0), (5, 1)]
+    assert [reference.get_object()["/Title"] for reference in source_references] == [
+        "generation zero",
+        "generation one",
+    ]
+
+    if use_clone_from:
+        writer = PdfWriter(clone_from=reader)
+    else:
+        writer = PdfWriter()
+        writer.append(reader)
+    output = BytesIO()
+    writer.write(output)
+
+    references = PdfReader(output, strict=strict).pages[0]["/Refs"]
+    assert [reference.get_object()["/Title"] for reference in references] == [
+        "generation zero",
+        "generation one",
+    ]
 
 
 def test_clone_metadata():
@@ -4386,8 +4447,7 @@ def test_writer_reader_attribute_always_present():
 def test_id_translated_holds_the_source_document():
     """
     Each `_id_translated` entry keeps the source document alive under a
-    "PreventGC" key alongside the integer idnum mappings, so the mapping is
-    keyed by `int | str` rather than by `int` alone.
+    "PreventGC" key alongside the `(idnum, generation)` mappings.
     """
     source = PdfWriter()
     source.add_blank_page(72, 72)
@@ -4401,9 +4461,8 @@ def test_id_translated_holds_the_source_document():
     assert writer._id_translated
     for translated in writer._id_translated.values():
         assert translated["PreventGC"] is not None
-        # The remaining entries are the idnum -> idnum mappings.
         assert all(
-            isinstance(value, int)
+            isinstance(key, tuple) and len(key) == 2 and isinstance(value, int)
             for key, value in translated.items()
             if key != "PreventGC"
         )
