@@ -695,37 +695,25 @@ def test_ascii85decode__overflow_group():
 
 def test_ascii85decode__error_is_pypdf_exception():
     """The decode failure must stay within the PyPdfError hierarchy (#4522)."""
-    content = b"BT /F1 12 Tf 72 720 Td (Hello World) Tj ET"
-    a85 = bytearray(base64.a85encode(content, adobe=True))
+    a85 = bytearray(base64.a85encode(b"BT (Hello World) Tj ET", adobe=True))
     a85[10] = ord("v")  # corrupt one digit
-
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
-        ),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Filter /ASCII85Decode /Length " + str(len(a85)).encode()
-        + b" >>\nstream\n" + bytes(a85) + b"\nendstream",
-    ]
-    out = b"%PDF-1.7\n"
-    offsets = []
-    for i, obj in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += str(i).encode() + b" 0 obj\n" + obj + b"\nendobj\n"
-    xref_pos = len(out)
-    out += b"xref\n0 " + str(len(objects) + 1).encode() + b"\n"
-    out += b"0000000000 65535 f \n"
-    for off in offsets:
-        out += f"{off:010d} 00000 n \n".encode()
-    out += (
-        b"trailer\n<< /Size " + str(len(objects) + 1).encode()
-        + b" /Root 1 0 R >>\nstartxref\n" + str(xref_pos).encode() + b"\n%%EOF"
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    contents = DecodedStreamObject()
+    contents[NameObject("/Filter")] = NameObject("/ASCII85Decode")
+    contents.set_data(bytes(a85))
+    page[NameObject("/Contents")] = writer._add_object(contents)
+    font = DictionaryObject()
+    font[NameObject("/Type")] = NameObject("/Font")
+    font[NameObject("/Subtype")] = NameObject("/Type1")
+    font[NameObject("/BaseFont")] = NameObject("/Helvetica")
+    page[NameObject("/Resources")][NameObject("/Font")] = DictionaryObject(
+        {NameObject("/F1"): writer._add_object(font)}
     )
-
-    reader = PdfReader(BytesIO(out))
+    output = BytesIO()
+    writer.write(output)
+    output.seek(0)
+    reader = PdfReader(output)
     with pytest.raises(PdfStreamError, match="Non-Ascii85 digit found"):
         reader.pages[0].extract_text()
 
