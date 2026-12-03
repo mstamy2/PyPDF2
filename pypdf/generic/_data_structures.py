@@ -82,7 +82,7 @@ from ._base import (
     is_null_or_none,
 )
 from ._fit import Fit
-from ._utils import StreamParsingBudget, read_hex_string_from_stream, read_string_from_stream
+from ._utils import StreamParsingBudget, create_string_object, read_hex_string_from_stream, read_string_from_stream
 
 if sys.version_info >= (3, 11):
     from typing import Self
@@ -97,7 +97,8 @@ IndirectPattern = re.compile(rb"[+-]?(\d+)\s+(\d+)\s+R[^a-zA-Z]")
 # The tokens making up most of a content stream, preceded by whitespace. Each
 # alternative only matches what the generic parsing in
 # ContentStream._parse_content_stream would read the same way; everything else,
-# like strings, arrays, inline images or overlong tokens, is left to it.
+# like strings with escapes or nested parentheses, complex arrays, dictionaries,
+# inline images or overlong tokens, is left to it.
 #
 # The PDF specification defines no maximum length of a token (ISO 32000-2:2020,
 # Annex C), but the generic parsing raises LimitReachedError for numbers longer
@@ -144,6 +145,27 @@ _CONTENT_STREAM_SIMPLE_TOKEN = re.compile(
     # the generic parsing, and ending at whitespace, a delimiter or the end of
     # the data. BI is rejected, as an inline image follows it.
     rb"|(?P<operator>(?!BI(?:[\s()<>\[\]{}/%]|\Z))[A-Za-z'\"][^\s()<>\[\]{}/%]{0,110})(?=[\s()<>\[\]{}/%]|\Z)"
+    # A literal string without nested parentheses or backslash escapes, which
+    # read_string_from_stream() reads verbatim.
+    rb"|\((?P<string>[^()\\]*)\)"
+    # Start of an array, e.g. a TJ text array.
+    rb"|(?P<array>\[)"
+    rb")"
+)
+
+# An element of a simple content stream array (such as a TJ text array or dash
+# pattern), or its closing bracket. The generic array reader handles the
+# remainder from the first element or comment this pattern does not match.
+_CONTENT_STREAM_SIMPLE_ARRAY_ELEMENT = re.compile(
+    rb"[\x00\t\n\f\r ]*"
+    rb"(?:"
+    rb"\((?P<string>[^()\\]*)\)"
+    rb"|(?=[+,\-.0-9]{1,47}(?![+,\-.0-9]))"
+    rb"(?:"
+    rb"(?P<float>[+-]?(?:\d+\.\d*|\.\d+))(?![+,\-.0-9])"
+    rb"|(?P<int>[+-]?\d+)(?![+,\-.0-9])(?!\s+\d+\s+R(?![a-zA-Z]))"
+    rb")"
+    rb"|(?P<end>\])"
     rb")"
 )
 
@@ -316,12 +338,16 @@ class ArrayObject(list[Any], PdfObject):
         forced_encoding: str | list[str] | dict[int, str] | None = None,
         *,
         parsing_budget: StreamParsingBudget | None = None,
+        _partial: tuple["ArrayObject", int] | None = None,
     ) -> "ArrayObject":
-        arr = ArrayObject()
-        tmp = stream.read(1)
-        if tmp != b"[":
-            raise PdfReadError("Could not read array")
-        remaining_elements = get_configuration().array_maximum_element_count
+        if _partial is None:
+            arr = ArrayObject()
+            if stream.read(1) != b"[":
+                raise PdfReadError("Could not read array")
+            remaining_elements = get_configuration().array_maximum_element_count
+        else:
+            # Continue a content stream array at its first unconsumed token.
+            arr, remaining_elements = _partial
         while True:
             # skip leading whitespace
             tok = stream.read(1)
@@ -1670,6 +1696,54 @@ class ContentStream(DecodedStreamObject):
             raise LimitReachedError("Reached maximum number of tokens per stream.")
         return remaining_elements
 
+    def _parse_content_stream_array(
+        self,
+        stream: StreamType,
+        data: bytes,
+        position: int,
+        *,
+        parsing_budget: StreamParsingBudget,
+        is_bytes_encoding: bool,
+    ) -> tuple[ArrayObject, int]:
+        """Parse an array starting after its opening bracket, with a fast path for strings and numbers."""
+        remaining_elements = get_configuration().array_maximum_element_count
+        arr = ArrayObject()
+        while remaining_elements > 0 and parsing_budget.remaining_budget > 0:
+            try:
+                match = _CONTENT_STREAM_SIMPLE_ARRAY_ELEMENT.match(data, position)
+                if match is None:
+                    break
+                position = match.end()
+                string_value, float_value, int_value, end_bracket = match.groups()
+                if end_bracket is not None:
+                    return arr, position
+                remaining_elements -= 1
+                parsing_budget.remaining_budget -= 1
+                obj: PdfObject
+                if string_value is not None:
+                    obj = (
+                        ByteStringObject(string_value)
+                        if is_bytes_encoding
+                        else create_string_object(string_value, self.forced_encoding)
+                    )
+                elif float_value is not None:
+                    obj = float.__new__(FloatObject, float_value)
+                else:
+                    obj = int.__new__(NumberObject, int_value)
+            except LimitReachedError:
+                raise
+            except (MemoryError, RecursionError) as exc:
+                raise PdfReadError("Error reading PDF file.") from exc
+            arr.append(obj)
+
+        # Resume at the next element. The generic reader also handles a closing
+        # bracket or trailing comments when the element or token limit is reached.
+        stream.seek(position)
+        ArrayObject.read_from_stream(
+            stream, None, self.forced_encoding, parsing_budget=parsing_budget, _partial=(arr, remaining_elements),
+        )
+        return arr, stream.tell()
+
     def _parse_content_stream(self, stream: StreamType) -> None:
         # 7.8.2 Content Streams
         stream.seek(0, 0)
@@ -1677,12 +1751,15 @@ class ContentStream(DecodedStreamObject):
         position = 0
         operands: list[int | str | PdfObject] = []
         parsing_budget = StreamParsingBudget(remaining_budget=get_configuration().stream_parsing_work_maximum_count)
+        is_bytes_encoding = self.forced_encoding == "bytes"
         while True:
-            match = _CONTENT_STREAM_SIMPLE_TOKEN.match(data, position)
+            # Only run the regex fast path while budget remains so an exhausted
+            # budget rejects the next token immediately without scanning a string.
+            match = _CONTENT_STREAM_SIMPLE_TOKEN.match(data, position) if parsing_budget.remaining_budget > 0 else None
             if match is not None:
                 self._check_limits(parsing_budget=parsing_budget, token_decrement=1)
                 position = match.end()
-                float_value, int_value, name, operator = match.groups()
+                float_value, int_value, name, operator, string_value, array_start = match.groups()
                 if operator is not None:
                     self._operations.append((operands, operator))
                     operands = []
@@ -1692,6 +1769,17 @@ class ContentStream(DecodedStreamObject):
                     operands.append(float.__new__(FloatObject, float_value))
                 elif int_value is not None:
                     operands.append(int.__new__(NumberObject, int_value))
+                elif string_value is not None:
+                    operands.append(
+                        ByteStringObject(string_value)
+                        if is_bytes_encoding
+                        else create_string_object(string_value, self.forced_encoding)
+                    )
+                elif array_start is not None:
+                    arr, position = self._parse_content_stream_array(
+                        stream, data, position, parsing_budget=parsing_budget, is_bytes_encoding=is_bytes_encoding,
+                    )
+                    operands.append(arr)
                 else:
                     operands.append(NameObject(name.decode()))
                 continue
