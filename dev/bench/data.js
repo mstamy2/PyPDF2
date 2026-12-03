@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796287112919,
+  "lastUpdate": 1796287192298,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -183421,6 +183421,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.009333541880219478",
             "extra": "mean: 503.2515500000102 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7069d0af75201ab8588ba22d431d013f5c22e2b8",
+          "message": "BUG: Clip generated field appearances and fill list box highlights (#4574)\n\nThis fixes the appearance of filled-in form fields. When users fill a\ntext field or a list box with PdfWriter.update_page_form_field_values(),\na text that is too long ran across the border of the field, and selected\nlist box options got black frames instead of a gray background.\n\nThe Problem:\nA generated appearance clipped its text with `re W` and started the text\nobject right after it. W only takes effect at the path-painting operator\nthat ends the path (ISO 32000-2:2020, 8.5.4), and there was none, so the\ntext was never clipped.\n\nThe highlight of a selected list box option was drawn with `re` and `s`\ninside the text object, where path operators are not allowed (8.2,\nFigure 9). `s` stroked the open clipping rectangle as well, in the\nstroke color black, while the gray was set as the fill color. So the\noption and the whole field got black frames.\n\nThe Solution:\nEnd the clipping path with `n`, and fill the highlights in gray with\n`rg` and `f` after the clip and before the text object, so that the text\nis drawn on top of them. Text now stays inside the border, and a\nselected option has a gray background without any frames.\n\nThe clipping rectangle is now the area inside the border: the margin\n(the border width, twice that for a beveled or inset border) on every\nside. Before, it left twice the margin free on the left, four times on\nthe right and twice at the top. That did not matter while the clip had\nno effect, but it would have cut off the end of right-aligned text,\nwhich ends twice the margin before the right edge.\n\nSo the generated streams change: `re W n` with the new rectangle, and\nthe highlights are filled before `BT`. test_comb and\ntest_field_box_upside_down pin these streams; they are updated and get\ndocstrings that say what they check.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T09:36:19+01:00",
+          "tree_id": "605b3e9f7c37f7a7ca09cdfe9bb8f9f79d26b19d",
+          "url": "https://github.com/py-pdf/pypdf/commit/7069d0af75201ab8588ba22d431d013f5c22e2b8"
+        },
+        "date": 1796287180888,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 44.59788402322189,
+            "unit": "iter/sec",
+            "range": "stddev: 0.002250880812350758",
+            "extra": "mean: 22.422588468083042 msec\nrounds: 47"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 59.86891511849961,
+            "unit": "iter/sec",
+            "range": "stddev: 0.002912409297019445",
+            "extra": "mean: 16.703158859997416 msec\nrounds: 50"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.508265167630971,
+            "unit": "iter/sec",
+            "range": "stddev: 0.012567791297453078",
+            "extra": "mean: 663.0133887999932 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 58.08355511364804,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0009658216870728119",
+            "extra": "mean: 17.216577016392502 msec\nrounds: 61"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.563982991598559,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02718651768970041",
+            "extra": "mean: 1.7731031164000002 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.8967037167518812,
+            "unit": "iter/sec",
+            "range": "stddev: 0.020235105338922733",
+            "extra": "mean: 527.2304742000017 msec\nrounds: 5"
           }
         ]
       }
