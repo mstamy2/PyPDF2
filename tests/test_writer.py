@@ -5798,6 +5798,84 @@ def test_append__outline_item_to_direct_page() -> None:
     assert writer.get_destination_page_number(writer.outline[0]) == 1
 
 
+def test_append__named_destination_by_page_index() -> None:
+    """A named destination that selects its page by index is remapped.
+
+    This test ensures that appending shifts such a destination to the appended page.
+    """
+    source = _assemble_pdf(
+        [
+            (
+                b"<< /Type /Catalog /Pages 2 0 R "
+                b"/Names << /Dests << /Names [(dest1) [1 /Fit]] >> >> >>"
+            ),
+            b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        ]
+    )
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+
+    writer.append(BytesIO(source))
+
+    assert len(writer.pages) == 3
+    assert writer.named_destinations["dest1"]["/Page"] == 2
+
+
+def test_merge__named_destination_to_unmerged_direct_page() -> None:
+    """A destination to a direct page outside the merged range is dropped.
+
+    This test ensures that merging part of a document does not raise for a
+    destination that points at a direct page which is not part of that range.
+    """
+    source = _assemble_pdf(
+        [
+            (
+                b"<< /Type /Catalog /Pages 2 0 R "
+                b"/Names << /Dests << /Names [(dest1) [1 /Fit]] >> >> >>"
+            ),
+            (
+                b"<< /Type /Pages /Count 2 /Kids [3 0 R "
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>] >>"
+            ),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        ]
+    )
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+
+    writer.merge(0, BytesIO(source), pages=(0, 1))
+
+    assert len(writer.pages) == 2
+    assert "dest1" not in writer.named_destinations
+
+
+def test_merge__outline_item_to_unmerged_page() -> None:
+    """An outline item that points outside the merged page range is dropped.
+
+    This test ensures that merging part of a document does not raise for an
+    outline item whose target page is left out.
+    """
+    source = _assemble_pdf(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>",
+            b"<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+            b"<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>",
+            b"<< /Title (Second) /Parent 4 0 R /Dest [6 0 R /Fit] >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        ]
+    )
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+
+    writer.merge(0, BytesIO(source), pages=(0, 1))
+
+    assert len(writer.pages) == 2
+    assert writer.outline == []
+
+
 def test_clone_from__direct_page_in_kids_incremental(tmp_path: Path) -> None:
     """A page written as a direct object in /Kids can be changed incrementally.
 

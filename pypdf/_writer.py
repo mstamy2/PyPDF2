@@ -3349,13 +3349,11 @@ class PdfWriter(PdfDocCommon):
                 page = reader.pages[page]
             except IndexError:
                 return None
-        _i: IndirectObject | None
+        _i: IndirectObject | None = None
         if isinstance(page, IndirectObject):
             _i = page
         elif isinstance(page, DictionaryObject) and page.get("/Type", "") == "/Page":
             _i = getattr(page, "indirect_reference", None)
-        else:
-            _i = None
         if _i is not None:
             try:
                 return pages[_i.idnum].indirect_reference
