@@ -5843,6 +5843,33 @@ def test_clone_from__direct_page_in_nested_kids_incremental(tmp_path: Path) -> N
     assert [page.extract_text() for page in writer.pages] == ["Page B"]
 
 
+def test_direct_page_in_kids__sample_file() -> None:
+    """A real-world document with direct page objects is handled by every entry point.
+
+    This test is a regression test for issue #4523. The file is
+    ``qpdf/qtest/qpdf/direct-pages.pdf`` from the qpdf test suite (Apache-2.0), which
+    fixed the same input in qpdf/qpdf#164.
+    """
+    source = RESOURCE_ROOT / "issue-4523-direct-pages.pdf"
+    expected = ["Potato", "Potato"]
+
+    cloned = PdfWriter(clone_from=source)
+    assert [page.extract_text() for page in cloned.pages] == expected
+    output = BytesIO()
+    cloned.write(output)
+    reread = PdfReader(BytesIO(output.getvalue()))
+    assert [page.extract_text() for page in reread.pages] == expected
+
+    appended = PdfWriter()
+    appended.append(source)
+    assert [page.extract_text() for page in appended.pages] == expected
+
+    merged = PdfWriter()
+    merged.add_blank_page(100, 100)
+    merged.merge(0, source)
+    assert [page.extract_text() for page in merged.pages] == [*expected, ""]
+
+
 def test_incremental__untouched_document_is_not_rewritten(tmp_path: Path) -> None:
     """An incremental update of a document without direct pages writes no new content."""
     stream = BytesIO()
