@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796241597808,
+  "lastUpdate": 1796286152694,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -134051,6 +134051,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.004463934029114597",
             "extra": "mean: 621.0805751999999 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@martin-thoma.de",
+            "name": "Martin Thoma",
+            "username": "MartinThoma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bac5f117b22cb3dda5407306d7e6edbc54d0d966",
+          "message": "TST: Make tests of PdfWriter check what they claim (#4578)\n\nSome tests of tests/test_writer.py could not fail or checked nothing:\n\n* test_incremental_read compared stream1 with itself, so \"nothing\n  modified, so nothing added\" was never checked.\n* test_remove_text, test_remove_text_all_operators,\n  test_add_single_annotation and test_set_need_appearances_writer called\n  the method under test and asserted nothing about its result.\n* test_sweep_indirect_references_nullobject_exception downloaded the same\n  file and ran the same steps as the first case of test_some_appends.\n\nSome case ids and docstrings did not say what a test covers: the ids of\ntest_some_appends and test_reattach_fields__real_files were full URLs,\nothers were pdf_path0, values0, 129-expected0 or a bare True/False, and\ndocstrings such as \"Test for #3116\" or \"Cf #2035\" named no capability.\ntest_remove_images_sub_level cited #2035, which is the issue of\ntest_germanfields; its fix (#2133) closed #2103.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T09:20:57+01:00",
+          "tree_id": "2f9656eac121a27dd12ef54f4ca4367721b01e98",
+          "url": "https://github.com/py-pdf/pypdf/commit/bac5f117b22cb3dda5407306d7e6edbc54d0d966"
+        },
+        "date": 1796286142551,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 15.139281631863478,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0054926267106487625",
+            "extra": "mean: 66.05333227273552 msec\nrounds: 11"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 33.501858525739934,
+            "unit": "iter/sec",
+            "range": "stddev: 0.011407742360702501",
+            "extra": "mean: 29.849090289474134 msec\nrounds: 38"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.6505357626227513,
+            "unit": "iter/sec",
+            "range": "stddev: 0.017182471176020134",
+            "extra": "mean: 1.5371945056000016 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 44.234578891344505,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0008795273319991211",
+            "extra": "mean: 22.60674849999923 msec\nrounds: 34"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.2644525913223578,
+            "unit": "iter/sec",
+            "range": "stddev: 0.07170989563392444",
+            "extra": "mean: 3.78139610959999 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.7833614714941883,
+            "unit": "iter/sec",
+            "range": "stddev: 0.021064788525858122",
+            "extra": "mean: 359.27780499999926 msec\nrounds: 5"
           }
         ]
       }
