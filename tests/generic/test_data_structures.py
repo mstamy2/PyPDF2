@@ -4,7 +4,7 @@ import sys
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 import pytest
@@ -540,6 +540,30 @@ def test_dictionary_object__read_unsized_from_stream__limit() -> None:
             match=r"^Requested length of 236 exceeds maximum allowed length\.$"
     ):
         DictionaryObject._read_unsized_from_stream(stream=reader.stream, pdf=reader, length=137)
+
+
+@pytest.mark.parametrize(
+    ("stream_data", "expected"),
+    [
+        pytest.param(b"", b"", id="empty"),
+        pytest.param(b"BT ET\n", b"BT ET", id="line-feed"),
+        pytest.param(b"BT ET\r", b"BT ET", id="carriage-return"),
+        pytest.param(b"BT ET\r\n", b"BT ET", id="carriage-return-line-feed"),
+        pytest.param(b"BT ET", b"BT ET", id="no-end-of-line"),
+    ],
+)
+def test_dictionary_object__read_unsized_from_stream__end_of_line(
+        stream_data: bytes, expected: bytes
+) -> None:
+    # The declared length is far too long, thus the data has to be recovered.
+    body = b"stream\n" + stream_data + b"endstream\nendobj\n"
+    stream = BytesIO(body + b"5 0 obj\n<< /Dummy 1 >>\nendobj\n")
+    pdf = mock.Mock(strict=False, xref={0: {5: len(body)}})
+    data: dict[Any, Any] = {NameObject("/Length"): NumberObject(500)}
+
+    DictionaryObject._read_stream_data(stream=stream, pdf=pdf, data=data)
+
+    assert data["__streamdata__"] == expected
 
 
 def test_content_stream__parse_content_stream__limits() -> None:
@@ -1256,6 +1280,51 @@ def test_destination__unexpected_number_of_fit_arguments(fit: Fit, expected: dic
     """
     destination = Destination("title", NumberObject(0), fit)
     assert {key: destination[key] for key in ("/Left", "/Top") if key in destination} == expected
+
+
+def test_destination__page_object_is_written_as_reference(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    A destination built with a page object refers to the page instead of copying it.
+
+    The page of a destination in the same document is an indirect reference to the page
+    object, so a page object is replaced by its reference, and written as such: before, the
+    whole page dictionary was written inline and the destination lost its page.
+    ISO 32000-2:2020, 12.3.2.2, Table 149.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    writer.add_blank_page(100, 100)
+    page = writer.pages[1]
+    assert page.indirect_reference is not None
+
+    destination = Destination("Second page", page, Fit.fit())
+    writer.open_destination = destination
+    output = BytesIO()
+    writer.write(output)
+
+    assert destination.page == page.indirect_reference
+    assert caplog.messages == []
+    reader = PdfReader(output)
+    open_destination = reader.open_destination
+    assert isinstance(open_destination, Destination)
+    assert open_destination.page == reader.pages[1].indirect_reference
+    assert reader.get_destination_page_number(open_destination) == 1
+
+
+def test_destination__direct_page_dictionary_becomes_null(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    A destination built with a page dictionary that is no indirect object points to null.
+
+    Such a dictionary has no reference to write, and an inline copy is no valid page
+    entry, so the destination gets null, which viewers treat as no page, and a warning.
+    ISO 32000-2:2020, 12.3.2.2, Table 149.
+    """
+    destination = Destination("Lost page", DictionaryObject({NameObject("/Type"): NameObject("/Page")}), Fit.fit())
+
+    assert isinstance(destination.page, NullObject)
+    assert caplog.messages == [
+        "The page of destination 'Lost page' is not an indirect object; the destination points to null"
+    ]
 
 
 @pytest.mark.parametrize(

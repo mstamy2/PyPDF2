@@ -368,7 +368,7 @@ def test_cmyk_dct_with_identity_decode_is_not_inverted():
         ((449, 629), (153, 137, 74, 82)),     # dark suit
     ):
         actual = image.getpixel(xy)
-        assert all(abs(a - e) <= 8 for a, e in zip(actual, expected)), (
+        assert all(abs(a - e) <= 8 for a, e in zip(actual, expected, strict=True)), (
             f"pixel {xy}: got {actual}, expected close to {expected}. "
             f"Without the fix this decodes to roughly "
             f"{tuple(255 - value for value in expected)}."
@@ -766,7 +766,7 @@ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA^D
 <8b>²: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5>^D
 é^EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD<98>AAAAAA<8d><82>
 AAAAAAAA^B
-EI\nQ\n""".encode("latin1")  # noqa: E501
+EI Q\nQ\n""".encode("latin1")  # noqa: E501
     url = "https://github.com/user-attachments/files/18943249/testing.pdf"
     name = "issue3107.pdf"
     reader = PdfReader(BytesIO(get_data_from_url(url=url, name=name)))

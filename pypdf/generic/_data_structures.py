@@ -701,7 +701,13 @@ class DictionaryObject(dict[Any, Any], PdfObject):
             )
         # 9 = len(b"endstream")
         stream.seek(current_position + endstream_position + 9)
-        return read_value[: endstream_position - 1]
+        data = read_value[:endstream_position]
+        # The EOL in front of the marker delimits the data and does not belong to it.
+        if data.endswith(b"\r\n"):
+            return data[:-2]
+        if data.endswith((b"\n", b"\r")):
+            return data[:-1]
+        return data
 
     @staticmethod
     def read_from_stream(
@@ -1135,21 +1141,57 @@ def _reset_node_tree_relationship(child_obj: Any) -> None:
         del child_obj[NameObject("/Prev")]
 
 
-def _iter_name_tree(tree: DictionaryObject) -> Iterator[Any]:
-    """Yield the nodes of a name tree in key order, each object once, without changing it."""
-    pending: list[Any] = [tree]
+def _iter_name_tree(
+    tree: DictionaryObject, on_revisit: Callable[[], None] | None = None
+) -> Iterator[tuple[Any, int]]:
+    """
+    Yield the nodes of a name tree in key order, each object once, without changing it.
+
+    Each node comes with its depth, the number of /Kids entries followed from
+    *tree* to reach it. A node that is reached again, as in a cycle, is skipped;
+    a dictionary is also reported to *on_revisit*.
+
+    The nodes are not checked: a node can be any object, and a /Kids entry
+    that is not an array is ignored here, so that callers can report both.
+
+    The tree may share arrays between nodes. A /Kids array shared by several
+    nodes is only walked once, and a leaf whose /Names array was already
+    yielded with another leaf is skipped. So the work is linear in the number
+    of distinct nodes and arrays.
+    """
+    # A depth-first walk in pre-order: a node comes before its kids, and all nodes
+    # below a kid come before the next kid, so the leaves come in key order.
+    # There is one iterator per level, from the root down to the current node, so
+    # the nodes still to visit take memory proportional to the depth of the tree,
+    # not to the number of siblings.
+    levels: list[Iterator[Any]] = [iter((tree,))]
+    exhausted = object()
     visited: set[int] = set()
-    while pending:
-        node = pending.pop(0).get_object()
+    while levels:
+        entry: Any = next(levels[-1], exhausted)
+        if entry is exhausted:
+            levels.pop()
+            continue
+        depth = len(levels) - 1
+        node = entry.get_object()
         if id(node) in visited:
+            if on_revisit is not None and isinstance(node, DictionaryObject):
+                on_revisit()
             continue
         visited.add(id(node))
-        yield node
         if not isinstance(node, DictionaryObject):
+            yield node, depth
             continue
+        names = node.get("/Names", NullObject()).get_object()
+        if not isinstance(names, ArrayObject):
+            yield node, depth
+        elif id(names) not in visited:
+            visited.add(id(names))
+            yield node, depth
         kids = node.get("/Kids", NullObject()).get_object()
-        if isinstance(kids, ArrayObject):
-            pending[:0] = kids
+        if isinstance(kids, ArrayObject) and id(kids) not in visited:
+            visited.add(id(kids))
+            levels.append(iter(kids))
 
 
 def _flatten_name_tree(tree: DictionaryObject, *, maximum_entries: int | None = None) -> ArrayObject:
@@ -1157,7 +1199,8 @@ def _flatten_name_tree(tree: DictionaryObject, *, maximum_entries: int | None = 
     Turn a name tree into a single node holding all its names, in place.
 
     A node holds either /Kids or /Names (ISO 32000-2, 7.9.6), so a name added
-    next to /Kids would be ignored by readers.
+    next to /Kids would be ignored by readers. A /Names array shared by several
+    nodes is only copied once.
 
     Args:
         tree: The name tree root to flatten.
@@ -1166,7 +1209,7 @@ def _flatten_name_tree(tree: DictionaryObject, *, maximum_entries: int | None = 
     """
     names = ArrayObject()
     remaining_entries = maximum_entries if maximum_entries is not None else sys.maxsize
-    for node in _iter_name_tree(tree):
+    for node, _ in _iter_name_tree(tree):
         if not isinstance(node, DictionaryObject):
             continue
         node_names = node.get("/Names", NullObject()).get_object()
@@ -1937,8 +1980,12 @@ class Destination(TreeObject):
 
     Args:
         title: Title of this destination.
-        page: Reference to the page of this destination. Should
-            be an instance of :class:`IndirectObject<pypdf.generic.IndirectObject>`.
+        page: The page of this destination: an
+            :class:`IndirectObject<pypdf.generic.IndirectObject>` referring to the
+            page object, or a page number in a remote or embedded go-to action
+            (ISO 32000-2:2020, 12.3.2.2). A page dictionary is valid in neither
+            case, so a page object is replaced by its indirect reference, and a
+            dictionary without one by null.
         fit: How the destination is displayed.
 
     Raises:
@@ -1975,6 +2022,9 @@ class Destination(TreeObject):
 
         typ = fit.fit_type
         args = fit.fit_args
+
+        if isinstance(page, DictionaryObject):
+            page = self._get_page_reference(title, page)
 
         DictionaryObject.__init__(self)
         self[NameObject("/Title")] = TextStringObject(title)
@@ -2031,6 +2081,19 @@ class Destination(TreeObject):
         else:
             raise PdfReadError(f"Unknown Destination Type: {typ!r}")
 
+    @staticmethod
+    def _get_page_reference(title: str | bytes, page: DictionaryObject) -> IndirectObject | NullObject:
+        """Return the indirect reference of a page dictionary, or null if it has none."""
+        reference: IndirectObject | None = getattr(page, "indirect_reference", None)
+        if reference is not None:
+            return reference
+        logger_warning(
+            "The page of destination %(title)r is not an indirect object; the destination points to null",
+            source=__name__,
+            title=title,
+        )
+        return NullObject()
+
     @property
     def dest_array(self) -> "ArrayObject":
         return ArrayObject(
@@ -2065,8 +2128,15 @@ class Destination(TreeObject):
         return self.get("/Title")
 
     @property
-    def page(self) -> IndirectObject | None:
-        """Read-only property accessing the IndirectObject of the destination page."""
+    def page(self) -> NumberObject | IndirectObject | NullObject | None:
+        """
+        Read-only property accessing the page of the destination.
+
+        This is what the destination array holds first: usually the indirect
+        reference to the page object; a page number in a remote or embedded
+        go-to action, or for a page that is added to a writer later; or
+        NullObject if the destination has no valid page.
+        """
         return self.get("/Page")
 
     @property

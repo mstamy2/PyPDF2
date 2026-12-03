@@ -1213,7 +1213,8 @@ class PdfWriter(PdfDocCommon):
                 if flags:
                     annotation[NameObject(FieldDictionaryAttributes.Ff)] = NumberObject(flags)
                 # Set the field value
-                if not (value is None and flatten):  # Only change values if given by user and not flattening.
+                flatten_only = value is None and flatten
+                if not flatten_only:  # Only change values if given by user and not flattening.
                     if isinstance(value, list):
                         lst = ArrayObject(TextStringObject(v) for v in value)
                         parent_annotation[NameObject(FieldDictionaryAttributes.V)] = lst
@@ -1228,15 +1229,44 @@ class PdfWriter(PdfDocCommon):
                     # Checkbox button (no /FT found in Radio widgets);
                     # We can find the associated appearance stream object
                     # within the annotation.
-                    v = NameObject(value)
-                    ap = cast(DictionaryObject, annotation[NameObject(AnnotationDictionaryAttributes.AP)])
-                    normal_ap = cast(DictionaryObject, ap["/N"])
-                    if v not in normal_ap:
-                        v = NameObject("/Off")
-                    appearance_stream_obj = normal_ap.get(v)
-                    # Other cases will be updated through the for loop
-                    annotation[NameObject(AnnotationDictionaryAttributes.AS)] = v
-                    annotation[NameObject(FieldDictionaryAttributes.V)] = v
+                    # Flatten-only mode: keep the current value and stamp
+                    # the appearance stream matching the current state.
+                    current_state = (
+                        annotation.get(
+                            AnnotationDictionaryAttributes.AS,
+                            parent_annotation.get(FieldDictionaryAttributes.V, "/Off"),
+                        )
+                        if flatten_only
+                        else value
+                    )
+                    v = NameObject(current_state)
+                    if AnnotationDictionaryAttributes.AP in annotation:
+                        ap = cast(
+                            DictionaryObject,
+                            annotation[NameObject(AnnotationDictionaryAttributes.AP)],
+                        )
+                        normal_ap = cast(DictionaryObject, ap["/N"])
+                        v = v if v in normal_ap else NameObject("/Off")
+                        appearance_stream_obj = normal_ap.get(v)
+                        if not flatten_only:
+                            # Other cases will be updated through the for loop
+                            annotation[NameObject(AnnotationDictionaryAttributes.AS)] = v
+                            annotation[NameObject(FieldDictionaryAttributes.V)] = v
+                    else:
+                        # No /AP dictionary: there is no appearance to select,
+                        # so only the value is set (the viewer generates the
+                        # appearance, e.g. with /NeedAppearances).
+                        logger_warning(
+                            "No /AP dictionary in annotation; the appearance will not be updated",
+                            source=__name__,
+                        )
+                        appearance_stream_obj = None
+                        if not flatten_only:
+                            annotation[NameObject(FieldDictionaryAttributes.V)] = v
+                            # A stale /AS cannot select anything without /AP.
+                            annotation.pop(
+                                NameObject(AnnotationDictionaryAttributes.AS), None
+                            )
                 elif (
                     parent_annotation.get(FieldDictionaryAttributes.FT) == "/Tx"
                     or parent_annotation.get(FieldDictionaryAttributes.FT) == "/Ch"
@@ -1882,7 +1912,7 @@ class PdfWriter(PdfDocCommon):
         cnv = {v[0]: v[1] for v in self._idnum_hash.values() if len(v[1]) > 0}
         cnv_rev: dict[IndirectObject, IndirectObject] = {}
         for k, v in cnv.items():
-            cnv_rev.update(zip(v, (k,) * len(v)))
+            cnv_rev.update(zip(v, (k,) * len(v), strict=True))
 
         # replace reference to merged objects
         for obj in self._objects:
