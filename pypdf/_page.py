@@ -1896,7 +1896,7 @@ class PageObject(DictionaryObject):
         obj: DictionaryObject,
         pdf: Any,
         orientations: tuple[int, ...] = (0, 90, 180, 270),
-        space_width: float = 200.0,
+        space_width: float = 250.0,
         content_key: str | None = PageAttributes.CONTENTS,
         visitor_operand_before: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_operand_after: Callable[[Any, Any, Any, Any], None] | None = None,
@@ -2061,7 +2061,7 @@ class PageObject(DictionaryObject):
         resources_dict: DictionaryObject,
         operands: Any,
         orientations: tuple[int, ...] = (0, 90, 180, 270),
-        space_width: float = 200.0,
+        space_width: float = 250.0,
         visitor_operand_before: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_operand_after: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_text: Callable[[Any, Any, Any, Any, Any], None] | None = None,
@@ -2221,7 +2221,7 @@ class PageObject(DictionaryObject):
         self,
         *args: Any,
         orientations: int | tuple[int, ...] = (0, 90, 180, 270),
-        space_width: float = 200.0,
+        space_width: float = 250.0,
         visitor_operand_before: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_operand_after: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_text: Callable[[Any, Any, Any, Any, Any], None] | None = None,
@@ -2253,7 +2253,7 @@ class PageObject(DictionaryObject):
                 270 (turned right)
                 Silently ignored in "layout" mode.
             space_width: force default space width
-                if not extracted from font (default: 200)
+                if not extracted from font (default: 250)
                 Silently ignored in "layout" mode.
             visitor_operand_before: function to be called before processing an operation.
                 It has four arguments: operator, operand-arguments,
@@ -2358,7 +2358,7 @@ class PageObject(DictionaryObject):
         self,
         xform: EncodedStreamObject,
         orientations: tuple[int, ...] = (0, 90, 270, 360),
-        space_width: float = 200.0,
+        space_width: float = 250.0,
         visitor_operand_before: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_operand_after: Callable[[Any, Any, Any, Any], None] | None = None,
         visitor_text: Callable[[Any, Any, Any, Any, Any], None] | None = None,
@@ -2372,7 +2372,7 @@ class PageObject(DictionaryObject):
         Args:
             xform:
             orientations:
-            space_width:  force default space width (if not extracted from font (default 200)
+            space_width:  force default space width (if not extracted from font (default 250)
             visitor_operand_before:
             visitor_operand_after:
             visitor_text:
