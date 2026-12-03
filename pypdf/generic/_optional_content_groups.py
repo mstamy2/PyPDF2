@@ -2,8 +2,6 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Literal,
-    Optional,
-    Union,
     cast,
 )
 
@@ -32,7 +30,7 @@ if TYPE_CHECKING:
 
 
 _OCG_STATE_KEYS = ("/ON", "/OFF", "/Locked")
-_TranslationMap = dict[Union[int, Literal["PreventGC"]], Any]
+_TranslationMap = dict[int | Literal["PreventGC"], Any]
 
 
 def _append_unique_indirect_reference(indirect_object_array: ArrayObject,
@@ -55,7 +53,7 @@ def _append_unique_indirect_reference(indirect_object_array: ArrayObject,
 
 def _translate_ocg_indirect_object(
     writer: "PdfWriter", obj: PdfObject, source_translated_mapping: _TranslationMap
-) -> Optional[IndirectObject]:
+) -> IndirectObject | None:
     """
     Translates an indirect object from the reader to the writer, ensuring that
     the object is correctly referenced in the output PDF. If the object has
@@ -89,7 +87,7 @@ def _translate_ocg_indirect_object(
 
 
 def _map_ocg_reference_array(
-    writer: "PdfWriter", ocg_reference_array: Optional[PdfObject], trslat: _TranslationMap
+    writer: "PdfWriter", ocg_reference_array: PdfObject | None, trslat: _TranslationMap
 ) -> ArrayObject:
     """
     This function maps an array of OCG indirect objects from the reader to the writer
@@ -117,8 +115,8 @@ def _map_ocg_reference_array(
     return mapped
 
 
-def _map_ocg_order_structure(writer: "PdfWriter", order_object: Optional[PdfObject],
-                             trslat: _TranslationMap) -> Optional[PdfObject]:
+def _map_ocg_order_structure(writer: "PdfWriter", order_object: PdfObject | None,
+                             trslat: _TranslationMap) -> PdfObject | None:
     """
     This function recursively maps the order of OCGs from the reader to the writer,
     handling both indirect objects and arrays.
@@ -193,8 +191,8 @@ def _map_ocg_order_structure(writer: "PdfWriter", order_object: Optional[PdfObje
     return None
 
 
-def _map_radio_button_groups(writer: "PdfWriter", rbgroups: Optional[DictionaryObject],
-                              trslat: _TranslationMap) -> Optional[DictionaryObject]:
+def _map_radio_button_groups(writer: "PdfWriter", rbgroups: DictionaryObject | None,
+                              trslat: _TranslationMap) -> DictionaryObject | None:
     """
     This function maps the /RBGroups dictionary from the reader to the writer,
     so radio button groups are preserved. It translates OCG references within
@@ -211,7 +209,7 @@ def _map_radio_button_groups(writer: "PdfWriter", rbgroups: Optional[DictionaryO
     """
     if rbgroups is None:
         return None
-    rbgroups_object: Optional[PdfObject] = rbgroups
+    rbgroups_object: PdfObject | None = rbgroups
     if isinstance(rbgroups_object, IndirectObject):
         rbgroups_object = rbgroups_object.get_object()
     if not isinstance(rbgroups_object, DictionaryObject):
@@ -228,8 +226,8 @@ def _map_radio_button_groups(writer: "PdfWriter", rbgroups: Optional[DictionaryO
     return mapped or None
 
 
-def _map_ocg_configuration(writer: "PdfWriter", configuration: Optional[DictionaryObject],
-                           trslat: _TranslationMap) -> Optional[DictionaryObject]:
+def _map_ocg_configuration(writer: "PdfWriter", configuration: DictionaryObject | None,
+                           trslat: _TranslationMap) -> DictionaryObject | None:
     """
     This function maps the /Config dictionary from the reader to the writer and should
     translate the OCG references within the configuration to their writer equivalents.
@@ -270,7 +268,7 @@ def _map_ocg_configuration(writer: "PdfWriter", configuration: Optional[Dictiona
 
 def _get_target_oc_properties(
     writer: "PdfWriter", source_ocgs: ArrayObject
-) -> Optional[DictionaryObject]:
+) -> DictionaryObject | None:
     target = writer.root_object.get(CatalogAttributes.OC_PROPERTIES)
     if target is None or is_null_or_none(target):
         target_oc_properties = DictionaryObject()

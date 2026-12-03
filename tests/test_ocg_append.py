@@ -481,7 +481,7 @@ def test_ocg_append_round_trip(same_reader, ocg_objects):
     assert properties["/D"]["/BaseState"] == "/OFF"
     assert properties["/D"]["/Order"] == ["Layers", [roads, labels], "Layers", [other_roads, other_labels]]
     assert len(properties["/Configs"]) == 2
-    for configuration, expected_label in zip(properties["/Configs"], [labels, other_labels]):
+    for configuration, expected_label in zip(properties["/Configs"], [labels, other_labels], strict=False):
         assert configuration.get_object()["/Name"] == "Alternate"
         assert configuration.get_object()["/ON"] == [expected_label]
 
