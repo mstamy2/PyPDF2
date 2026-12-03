@@ -205,6 +205,8 @@ def get_label_from_nums(dictionary_object: DictionaryObject, index: int) -> str:
     # analogously to the arrangement of keys in a name tree
     # as described in 7.9.6, "Name Trees."
     nums = dictionary_object.get("/Nums")
+    if nums is not None:
+        nums = nums.get_object()
     if not isinstance(nums, ArrayObject):
         logger_warning(
             "Page label numbers are not an array: %(nums)s",
@@ -542,6 +544,8 @@ def _get_labels_from_kids(number_tree: DictionaryObject, page_count: int) -> lis
                 continue
             # Leaves sharing a /Nums array are read together.
             nums = kid.get("/Nums")
+            if nums is not None:
+                nums = nums.get_object()
             if isinstance(nums, ArrayObject):
                 leaves.setdefault(id(nums), _LeafPages(nums, kid, [])).indexes.extend(indexes)
             else:
