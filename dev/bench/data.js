@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796312390989,
+  "lastUpdate": 1796313285830,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -134381,6 +134381,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.006438552540328347",
             "extra": "mean: 490.6208043999982 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "73684879+wanghao-SunSky@users.noreply.github.com",
+            "name": "SunSky",
+            "username": "wanghao-SunSky"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "84b65dc6198ce3b41d1e8dc2b6b24a4a08b123cd",
+          "message": "BUG: Support /Kids number trees in PdfWriter.set_page_label() (#4560)\n\n* BUG: Support /Kids number trees in PdfWriter.set_page_label()\n\n* Remove uncovered branch in _collect_page_label_nums\n\n* Guard _collect_page_label_nums against cyclic /Kids trees",
+          "timestamp": "2026-12-03T16:50:22+01:00",
+          "tree_id": "92c7f715b23fa6578061c9ab9a8bbe83ec203515",
+          "url": "https://github.com/py-pdf/pypdf/commit/84b65dc6198ce3b41d1e8dc2b6b24a4a08b123cd"
+        },
+        "date": 1796313273781,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 14.82152574831429,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00495692202016416",
+            "extra": "mean: 67.46943715384592 msec\nrounds: 13"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 41.71447863830839,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0056468191761749375",
+            "extra": "mean: 23.97249186956522 msec\nrounds: 46"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.6656533227326263,
+            "unit": "iter/sec",
+            "range": "stddev: 0.012581497246122912",
+            "extra": "mean: 1.5022834947999968 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 40.11905032132006,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0012778615510283947",
+            "extra": "mean: 24.925814344827106 msec\nrounds: 29"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.25035985513835884,
+            "unit": "iter/sec",
+            "range": "stddev: 0.07988815027331155",
+            "extra": "mean: 3.9942505936000003 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.378220369725541,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007736885159779996",
+            "extra": "mean: 420.48248039999976 msec\nrounds: 5"
           }
         ]
       }
