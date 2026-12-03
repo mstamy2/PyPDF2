@@ -1972,15 +1972,13 @@ class PageObject(DictionaryObject):
                 extractor.process_operation(b"T*", [])
                 extractor.process_operation(b"Tj", operands[2:])
             elif operator == b"TJ":
-                # The space width may be smaller than the font width, so the width should be 95%.
-                _confirm_space_width = extractor._space_width * 0.95
                 if operands and isinstance(operands[0], ArrayObject):
                     for op in operands[0]:
                         # A name is a str too, but not text to show
                         if isinstance(op, (str, bytes)) and not isinstance(op, NameObject):
                             extractor.process_operation(b"Tj", [op])
                         if isinstance(op, (int, float, NumberObject, FloatObject)):
-                            extractor.process_tj_offset(float(op), _confirm_space_width)
+                            extractor.process_tj_offset(float(op))
             elif operator == b"TD" and len(operands) >= 2:
                 # a non-numeric ty leaves the leading unchanged, like a non-numeric TL
                 if isinstance(operands[1], (int, float)):
