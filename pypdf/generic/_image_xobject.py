@@ -353,15 +353,16 @@ def __handle_flate__indexed(color_space: ArrayObject) -> tuple[Any, Any, Any, An
 def __handle_flate__valid_mode(
         *, img: Image.Image, nb: int, base: Any, lookup: Any, mode: ImageMode, conv: str, hival: int,
         is_hival_limited: bool, obj_as_text: str,
-) -> Image.Image:
-    if img.mode == "1" and nb == 0:
+) -> tuple[Image.Image, ImageMode]:
+    if nb == 0:
         # A two-color lookup needs at least one byte per color, but the
-        # base color space resolves to a 1-bit or palette image.
+        # base color space resolves to a 1-bit or palette image, or is unknown.
         logger_warning(
-            "Cannot apply lookup for base %(base)s to image with mode 1. "
+            "Cannot apply lookup for base %(base)s to image with mode %(mode)s. "
             "Please share PDF with pypdf dev team",
             source=__name__,
             base=base,
+            mode=img.mode,
         )
     elif img.mode == "1":
         # Two values ("high" and "low").
@@ -390,7 +391,7 @@ def __handle_flate__valid_mode(
             source.point(
                 [low_value] * 128 + [high_value] * 128
             )
-            for low_value, high_value in zip(colors_arr[0], colors_arr[1])
+            for low_value, high_value in zip(colors_arr[0], colors_arr[1], strict=True)
         ]
         img = bands[0] if nb == 1 else _merge_image(mode=mode, bands=bands)
     else:
@@ -426,7 +427,11 @@ def __handle_flate__valid_mode(
         if lookup is not None:
             img.putpalette(lookup, rawmode=mode)
 
-    return _convert_image(image=img, mode="L" if base == ColorSpaces.DEVICE_GRAY else "RGB")
+    # The palette handling above may have replaced a gray or CMYK palette with an
+    # RGB one. Return the mode the palette was written in, so the caller picks the
+    # same container as the code inlined in _handle_flate() before #4532. This is
+    # not always the mode of the returned image: a gray base is converted to "L".
+    return _convert_image(image=img, mode="L" if base == ColorSpaces.DEVICE_GRAY else "RGB"), mode
 
 
 def _handle_flate(
@@ -483,7 +488,7 @@ def _handle_flate(
             cmyk_lookup = bytearray()
             for index in range(0, len(lookup) - colorant_count + 1, colorant_count):
                 cmyk = bytearray(4)
-                for channel, tint in zip(channels, lookup[index : index + colorant_count]):
+                for channel, tint in zip(channels, lookup[index : index + colorant_count], strict=True):
                     cmyk[channel] = tint
                 cmyk_lookup += cmyk
             lookup = bytes(cmyk_lookup)
@@ -505,7 +510,7 @@ def _handle_flate(
             )
             lookup = None
         else:
-            img = __handle_flate__valid_mode(
+            img, mode = __handle_flate__valid_mode(
                 img=img, nb=nb, base=base, lookup=lookup, mode=mode, conv=conv, hival=hival,
                 is_hival_limited=is_hival_limited, obj_as_text=obj_as_text
             )

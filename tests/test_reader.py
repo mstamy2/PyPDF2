@@ -256,7 +256,7 @@ def test_get_images(src, expected_images):
     images_extracted = page.images
 
     assert len(images_extracted) == len(expected_images)
-    for image, expected_image in zip(images_extracted, expected_images):
+    for image, expected_image in zip(images_extracted, expected_images, strict=True):
         assert image.name == expected_image
         assert (
             image.name.split(".")[-1].upper()
@@ -1056,6 +1056,39 @@ def test_get_destination_page_number():
             reader.get_destination_page_number(outline_item)
 
 
+def test_get_destination_page_number__page_as_direct_object_in_kids():
+    """
+    A page written as a direct object in /Kids has no indirect reference.
+
+    Building the page number map skips such pages when resolving an
+    outline destination.
+    """
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>",
+        b"<< /Type /Pages /Kids [<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>] /Count 1 >>",
+        b"<< /Type /Outlines /First 4 0 R /Last 4 0 R /Count 1 >>",
+        b"<< /Title (Chapter 1) /Parent 3 0 R /Dest [0 /Fit] >>",
+    ]
+    pdf_data = b"%PDF-1.7\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(pdf_data))
+        pdf_data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(pdf_data)
+    pdf_data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    pdf_data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    pdf_data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+
+    reader = PdfReader(BytesIO(pdf_data))
+    assert len(reader.pages) == 1
+    # The inline page cannot be addressed by an indirect reference, thus the
+    # destination cannot be resolved to a page number - but it must not crash.
+    assert reader.get_destination_page_number(reader.outline[0]) is None
+
+
 def test_do_not_get_stuck_on_large_files_without_start_xref():
     """
     Tests for the absence of a DoS bug, where a large file without an
@@ -1345,7 +1378,7 @@ def _make_form_topname_reader(font_id: int = 6, generation: int = 0, compressed:
     entries[1] = (1, xref_offset, 0)
     size = max(entries) + 1
     free_ids = [number for number in range(size) if number not in entries]
-    for number, following in zip(free_ids, [*free_ids[1:], 0]):
+    for number, following in zip(free_ids, [*free_ids[1:], 0], strict=True):
         entries[number] = (0, following, 65535 if number == 0 else 0)
     xref = b"".join(struct.pack(">BIH", *entries[number]) for number in range(size))
     data.extend(b"1 0 obj\n" + make_stream(xref, b"/Type /XRef /Root 2 0 R /Size %d /W [1 4 2]" % size) + b"\nendobj\n")
@@ -3875,6 +3908,33 @@ def test_read_xref__unreadable_xref_stm(caplog: pytest.LogCaptureFixture) -> Non
     reader = PdfReader(BytesIO(get_data_from_url(url=url, name=name)), strict=True)
     assert len(reader.pages) == 5
     assert "XRef object at 1008 can not be read, some object may be missing" in caplog.messages
+
+
+def test_read_xref__invalid_subsection_header(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    A xref subsection header that does not start with an object number raises a
+    PdfReadError in strict mode and is repaired by rebuilding the xref table
+    with a warning in non-strict mode.
+    """
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    buffer = BytesIO()
+    writer.write(buffer)
+    # The xref subsection header "0 N" with its first number replaced by a name.
+    broken = buffer.getvalue().replace(b"xref\n0 ", b"xref\n/0 ", 1)
+
+    with pytest.raises(
+        PdfReadError,
+        match=r"^Invalid xref subsection header: expected an object number, got '/0'$",
+    ):
+        PdfReader(BytesIO(broken), strict=True)
+
+    reader = PdfReader(BytesIO(broken), strict=False)
+    assert len(reader.pages) == 1
+    assert (
+        "Invalid xref subsection header: expected an object number, got /0. "
+        "Rebuilding xref table."
+    ) in caplog.messages
 
 
 @pytest.mark.samples
