@@ -2,12 +2,14 @@
 import re
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+from unittest import mock
+from xml.dom.minidom import Document
 
 import pytest
 
 import pypdf.generic
 import pypdf.xmp
-from pypdf import PdfReader, PdfWriter, apply_configuration
+from pypdf import PdfReader, PdfWriter
 from pypdf.errors import DeprecationError, LimitReachedError, PdfReadError, XmpDocumentError
 from pypdf.generic import ContentStream, NameObject, StreamObject
 from pypdf.xmp import XmpInformation
@@ -1139,24 +1141,20 @@ def test_xmp_information__nesting_depth_limit() -> None:
         XmpInformation(stream)
 
 
-def test_xmp_information__deep_nesting_raises_pdf_read_error() -> None:
+def test_xmp_information__recursion_during_namespace_walk_is_pdf_read_error() -> None:
     stream = ContentStream(pdf=None, stream=None)
-    depth = 1_000
-    inner = b"<a/>"
-    for index in range(depth):
-        inner = b"<n%d>%s</n%d>" % (index, inner, index)
     stream.set_data(
-        b'<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
         b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
         b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
-        b'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">'
-        b"<dc:description>%s</dc:description>"
-        b"</rdf:Description></rdf:RDF></x:xmpmeta>"
-        % inner
+        b'<rdf:Description rdf:about=""/>'
+        b"</rdf:RDF></x:xmpmeta>"
     )
 
+    def raise_recursion_error(*_args: object) -> None:
+        raise RecursionError("maximum recursion depth exceeded")
+
     with (
-        apply_configuration(xmp_maximum_nesting_depth=10_000),
+        mock.patch.object(Document, "getElementsByTagNameNS", raise_recursion_error),
         pytest.raises(
             expected_exception=PdfReadError,
             match=r"^XML in XmpInformation was invalid:",
