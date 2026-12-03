@@ -49,7 +49,7 @@ class _FontState(NamedTuple):
 
     font_resource: DictionaryObject | None
     font_size: float
-    space_width: float
+    synthetic_space_threshold: float
     str_height: float
 
 
@@ -101,8 +101,8 @@ class TextExtraction:
         # The threshold between kerning and a synthetic space, set to 0.475 * space_width.
         # Will be set correctly at first Tf.
         self._synthetic_space_threshold: float = 119
-        # Right after a Tf, a word gap is a gap in either the previous or the new font.
-        self._previous_font_space: float | None = None
+        # The synthetic space threshold from before the last Tf operation
+        self._previous_synthetic_space_threshold: float | None = None
         self._actual_str_size: dict[str, float] = {
             "str_widths": 0.0,
             "str_height": 0.0,
@@ -207,10 +207,13 @@ class TextExtraction:
 
     def _font_state(self) -> _FontState:
         """Return the font values the line and word-gap checks use for the current text."""
-        space_width = self.font_size * self._synthetic_space_threshold
-        if self._previous_font_space is not None:
-            space_width = min(space_width, self._previous_font_space)
-        return _FontState(self.font_resource, self.font_size, space_width, self._actual_str_size["str_height"])
+        if self._previous_synthetic_space_threshold is not None:
+            synthetic_space_threshold = min(self._synthetic_space_threshold, self._previous_synthetic_space_threshold)
+        else:
+            synthetic_space_threshold = self._synthetic_space_threshold
+        return _FontState(
+            self.font_resource, self.font_size, synthetic_space_threshold, self._actual_str_size["str_height"]
+        )
 
     def _post_process_text_operation(self, str_widths: float, font_state: _FontState | None = None) -> None:
         """Handle common post-processing for text positioning operations."""
@@ -229,7 +232,7 @@ class TextExtraction:
                 font_state.font_size,
                 self.visitor_text,
                 str_widths,
-                self.compute_str_widths(font_state.space_width),
+                self.compute_str_widths(font_state.synthetic_space_threshold * font_state.font_size),
                 font_state.str_height,
                 self._line_span,
             )
@@ -368,7 +371,7 @@ class TextExtraction:
     def _handle_tf(self, operands: list[Any]) -> None:
         """Handle Tf (Set font size) operation - Table 5.2 page 398."""
         if self.text != "":
-            self._previous_font_space = self.font_size * self._synthetic_space_threshold
+            self._previous_synthetic_space_threshold = self._synthetic_space_threshold
             self.output += self.text  # .translate(cmap)
             if self.visitor_text is not None:
                 self.visitor_text(self.text, self.memo_cm, self.memo_tm, self.font_resource, self.font_size)
@@ -435,7 +438,7 @@ class TextExtraction:
         """Handle Tj (Show text) operation - Table 5.5 page 406."""
         if not operands or not isinstance(operands[0], (str, bytes)):
             return 0.0
-        self._previous_font_space = None
+        self._previous_synthetic_space_threshold = None
         self.text, self.rtl_dir, self._actual_str_size = self._handle_tj(
             self.text,
             operands,
