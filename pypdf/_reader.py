@@ -53,7 +53,6 @@ from ._utils import (
     WHITESPACES_AS_BYTES,
     StrByteType,
     StreamType,
-    _TraversalState,
     get_stream_data,
     get_stream_size,
     logger_warning,
@@ -384,8 +383,13 @@ class PdfReader(PdfDocCommon):
 
         """
         if self._page_id2num is None:
+            # Skip direct objects in the page tree (malformed documents whose
+            # /Kids holds pages written inline instead of as indirect objects):
+            # they cannot be addressed by indirect reference anyway.
             self._page_id2num = {
-                x.indirect_reference.idnum: i for i, x in enumerate(self.pages)  # type: ignore[union-attr]
+                x.indirect_reference.idnum: i
+                for i, x in enumerate(self.pages)
+                if x.indirect_reference is not None
             }
 
         if is_null_or_none(indirect_reference):
@@ -1885,27 +1889,10 @@ class PdfReader(PdfDocCommon):
         self.stream.seek(0)
         return self.stream.read()
 
-    def _get_named_destinations(
-        self,
-        *,
-        tree: DictionaryObject | None = None,
-        retval: dict[str, Destination] | None = None,
-        visited: set[int] | None = None,
-        depth: int = 0,
-        traversal_state: _TraversalState | None = None,
-    ) -> dict[str, Destination]:
+    def _get_named_destinations(self) -> dict[str, Destination]:
         """Override from PdfDocCommon. In the reader we can assume this is
         static, but not in the writer.
         """
-        if tree or retval:
-            return super()._get_named_destinations(
-                tree=tree,
-                retval=retval,
-                visited=visited,
-                depth=depth,
-                traversal_state=traversal_state,
-            )
-
         if self._named_destinations_cache is None:
             self._named_destinations_cache = super()._get_named_destinations()
         return self._named_destinations_cache
