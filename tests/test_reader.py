@@ -3934,8 +3934,7 @@ def test_read_xref__invalid_subsection_header(caplog: pytest.LogCaptureFixture) 
     assert (
         "Invalid xref subsection header: expected an object number, got /0. "
         "Rebuilding xref table."
-        in caplog.messages
-    )
+    ) in caplog.messages
 
 
 @pytest.mark.samples
