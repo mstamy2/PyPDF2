@@ -452,7 +452,7 @@ class Font:
 
         font_resource_default_width: float = 0.0
         # Deal with fonts by type; Type1, TrueType and certain Type3
-        if pdf_font_dict.get("/Subtype") in ("/Type1", "/MMType1", "/TrueType", "/Type3"):
+        if sub_type in ("Type1", "MMType1", "TrueType", "Type3"):
             # Type3 fonts that do not specify a "/ToUnicode" mapping cannot be
             # reliably converted into character codes unless all named chars
             # in /CharProcs map to a standard adobe glyph. See §9.10.2 of the
