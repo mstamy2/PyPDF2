@@ -1417,24 +1417,23 @@ class PdfWriter(PdfDocCommon):
             raise PdfReadError("Got index error while flattening.") from exception  # pragma: no cover
 
         assert self.flattened_pages is not None
+        page_registered = False
         for p in self.flattened_pages:
             if p.indirect_reference is None:
-                if self.incremental:
-                    # The incremental update keeps /Kids as it is, so the page has no
-                    # object number and changes to it are not written back.
-                    logger_warning(
-                        "A page written as a direct object in /Kids cannot be modified "
-                        "in an incremental update.",
-                        source=__name__,
-                    )
-                    continue
                 # A page written as a direct object in /Kids has no object number of
                 # its own; register it so that the rebuilt /Kids can reference it.
+                # This is what makes modifications to such a page reach the output,
+                # also in incremental mode.
                 self._add_object(p)
+                page_registered = True
             self._replace_object(cast(IndirectObject, p.indirect_reference).idnum, p)
-            if not self.incremental:
+        if not self.incremental or page_registered:
+            # The rebuilt /Kids has to reference the pages indirectly, and every page
+            # it lists has to belong to the root node. In incremental mode the array
+            # is only rebuilt when a page needed an object number; otherwise the
+            # original /Kids is kept untouched.
+            for p in self.flattened_pages:
                 p[NameObject("/Parent")] = self._pages
-        if not self.incremental:
             cast(DictionaryObject, self._pages.get_object())[
                 NameObject("/Kids")
             ] = ArrayObject([p.indirect_reference for p in self.flattened_pages])
@@ -3347,19 +3346,30 @@ class PdfWriter(PdfDocCommon):
             # can be remapped like a regular page reference. A destination that
             # points past the end of the source document is dropped.
             try:
-                page = reader.pages[page].indirect_reference
+                page = reader.pages[page]
             except IndexError:
                 return None
-        if isinstance(page, DictionaryObject) and page.get("/Type", "") == "/Page":
-            _i = page.indirect_reference
-        elif isinstance(page, IndirectObject):
+        _i: IndirectObject | None
+        if isinstance(page, IndirectObject):
             _i = page
-        try:
-            return pages[_i.idnum].indirect_reference  # type: ignore[union-attr]
-        except MemoryError:  # pragma: no cover  # TODO: BLE001
-            raise
-        except Exception:
-            return None
+        elif isinstance(page, DictionaryObject) and page.get("/Type", "") == "/Page":
+            _i = getattr(page, "indirect_reference", None)
+        else:
+            _i = None
+        if _i is not None:
+            try:
+                return pages[_i.idnum].indirect_reference
+            except MemoryError:  # pragma: no cover  # TODO: BLE001
+                raise
+            except Exception:
+                return None
+        # A page written as a direct object in /Kids has no object number; merge()
+        # keys such pages by identity instead.
+        source_page = getattr(page, "original_page", page)
+        for cloned_page in pages.values():
+            if getattr(cloned_page, "original_page", None) is source_page:
+                return cloned_page.indirect_reference
+        return None
 
     def _insert_filtered_annotations(
         self,
