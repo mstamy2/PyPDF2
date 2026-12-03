@@ -7,7 +7,7 @@ import pytest
 
 import pypdf.generic
 import pypdf.xmp
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, apply_configuration
 from pypdf.errors import DeprecationError, LimitReachedError, PdfReadError, XmpDocumentError
 from pypdf.generic import ContentStream, NameObject, StreamObject
 from pypdf.xmp import XmpInformation
@@ -1112,6 +1112,55 @@ def test_xmp_information__element_limit():
     with pytest.raises(
             expected_exception=LimitReachedError,
             match=r"^XMP metadata exceeds limit of 100000 elements\.$"
+    ):
+        XmpInformation(stream)
+
+
+def test_xmp_information__nesting_depth_limit() -> None:
+    stream = ContentStream(pdf=None, stream=None)
+    depth = 150
+    inner = b"<a/>"
+    for index in range(depth):
+        inner = b"<n%d>%s</n%d>" % (index, inner, index)
+    stream.set_data(
+        b'<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+        b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        b"<dc:description>%s</dc:description>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta>"
+        % inner
+    )
+
+    with pytest.raises(
+        expected_exception=LimitReachedError,
+        match=r"^XMP metadata exceeds nesting depth limit of 100\.$",
+    ):
+        XmpInformation(stream)
+
+
+def test_xmp_information__deep_nesting_raises_pdf_read_error() -> None:
+    stream = ContentStream(pdf=None, stream=None)
+    depth = 1_000
+    inner = b"<a/>"
+    for index in range(depth):
+        inner = b"<n%d>%s</n%d>" % (index, inner, index)
+    stream.set_data(
+        b'<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+        b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        b"<dc:description>%s</dc:description>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta>"
+        % inner
+    )
+
+    with (
+        apply_configuration(xmp_maximum_nesting_depth=10_000),
+        pytest.raises(
+            expected_exception=PdfReadError,
+            match=r"^XML in XmpInformation was invalid:",
+        ),
     ):
         XmpInformation(stream)
 
