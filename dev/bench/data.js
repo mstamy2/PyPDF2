@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796379287415,
+  "lastUpdate": 1796379369550,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -184477,6 +184477,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.03898611962542553",
             "extra": "mean: 665.1343543999985 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "galevgi@gmail.com",
+            "name": "Gal Be",
+            "username": "g4lb"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8e6046f3f0cd634d5d910e0d8cc52217b89d7402",
+          "message": "PI: Read hex strings in chunks instead of byte by byte (#4567)\n\n* PI: Read hex strings in chunks instead of byte by byte\n\nread_hex_string_from_stream() read every digit with read_non_whitespace()\nand converted each pair with int(). It now reads the digits and the\nwhitespace in chunks of 256 bytes and converts them with\nbinascii.unhexlify(), like ASCIIHexDecode. The results, the errors and\nthe stream positions do not change.\n\n* Give WHITESPACES_AS_BYTES an explicit type for mypy\n\n* Use meaningful test IDs and startswith() in the hex string code",
+          "timestamp": "2026-12-04T11:12:58+01:00",
+          "tree_id": "0d58f5193fed6fa5a78c8c6f7c31da0060db9f11",
+          "url": "https://github.com/py-pdf/pypdf/commit/8e6046f3f0cd634d5d910e0d8cc52217b89d7402"
+        },
+        "date": 1796379359889,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 67.37176729937524,
+            "unit": "iter/sec",
+            "range": "stddev: 0.009911982222212108",
+            "extra": "mean: 14.843012734939393 msec\nrounds: 83"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 52.91456038710992,
+            "unit": "iter/sec",
+            "range": "stddev: 0.006323047877736759",
+            "extra": "mean: 18.898390021276672 msec\nrounds: 47"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 2.023461496188809,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0277813438937655",
+            "extra": "mean: 494.2026333999934 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 52.49948699441618,
+            "unit": "iter/sec",
+            "range": "stddev: 0.017578074837972708",
+            "extra": "mean: 19.047805173912643 msec\nrounds: 92"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.36186826866990124,
+            "unit": "iter/sec",
+            "range": "stddev: 0.07114627834928525",
+            "extra": "mean: 2.763436550200004 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.8408374579575888,
+            "unit": "iter/sec",
+            "range": "stddev: 0.032461707149367226",
+            "extra": "mean: 543.2310146000077 msec\nrounds: 5"
           }
         ]
       }
