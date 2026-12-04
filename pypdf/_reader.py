@@ -422,6 +422,12 @@ class PdfReader(PdfDocCommon):
             raise PdfReadError(
                 "Circular object-stream reference detected: " + " -> ".join(map(str, cycle))
             )
+        depth = len(self._object_stream_resolution_stack) + 1
+        maximum_depth = get_configuration().object_stream_maximum_depth
+        if depth > maximum_depth:
+            raise LimitReachedError(
+                f"Maximum object-stream nesting depth reached: {depth} > {maximum_depth}."
+            )
         self._object_stream_resolution_stack.append(obj_id)
 
         try:
