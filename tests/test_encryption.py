@@ -459,7 +459,8 @@ def test_aes_decrypt__wrong_padding(caplog):
         assert aes.decrypt(broken, strict=False) != original
         assert caplog.messages != []
         assert re.match(
-            r"^Ignoring padding error: (Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
+            r"^Ignoring padding error( and keeping the data unchanged, as \d+ is not a valid padding length)?: "
+            r"(Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
             caplog.messages[0]
         )
         caplog.clear()
@@ -476,7 +477,8 @@ def test_aes_decrypt__wrong_padding(caplog):
     assert aes.decrypt(encrypted[:-2], strict=False) != original
     assert caplog.messages[0] == "Adding missing padding."
     assert re.match(
-        r"^Ignoring padding error: (Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
+        r"^Ignoring padding error( and keeping the data unchanged, as \d+ is not a valid padding length)?: "
+        r"(Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
         caplog.messages[1]
     )
 
@@ -495,7 +497,8 @@ def test_aes_decrypt__padding_length_out_of_range(last_byte, caplog):
 
     assert CryptAES(key).decrypt(encrypted, strict=False) == original
     assert re.match(
-        r"^Ignoring padding error: (Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
+        rf"^Ignoring padding error and keeping the data unchanged, as {last_byte} is not a valid padding length: "
+        r"(Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
         caplog.messages[0]
     )
 
@@ -612,7 +615,8 @@ def test_reader__decryption_error_handling(caplog) -> None:
     assert len(reader.pages) == 7
     assert caplog.messages != []
     assert re.match(
-        r"^Ignoring padding error: (Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
+        r"^Ignoring padding error and keeping the data unchanged, as 46 is not a valid padding length: "
+        r"(Invalid padding bytes|(PKCS#7 p|P)adding is incorrect)\.$",
         caplog.messages[0]
     )
 

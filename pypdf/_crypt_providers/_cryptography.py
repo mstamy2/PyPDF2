@@ -157,10 +157,17 @@ class CryptAES(CryptBase):
         except ValueError as exception:
             if strict:
                 raise PdfStreamError(exception) from exception
-            logger_warning("Ignoring padding error: %(exception)s", source=__name__, exception=exception)
             padding_length = padded_data[-1]
             if 0 < padding_length <= 16:
+                logger_warning("Ignoring padding error: %(exception)s", source=__name__, exception=exception)
                 return padded_data[:-padding_length]
+            logger_warning(
+                "Ignoring padding error and keeping the data unchanged, "
+                "as %(padding_length)d is not a valid padding length: %(exception)s",
+                source=__name__,
+                padding_length=padding_length,
+                exception=exception,
+            )
             return padded_data
 
 
