@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796375367866,
+  "lastUpdate": 1796375573093,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -184213,6 +184213,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.04466235657847638",
             "extra": "mean: 842.1242846000041 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1461530475@qq.com",
+            "name": "CHX606",
+            "username": "CHX606"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8d0702565ba1a40fd010b4bf17c0ee5d190103af",
+          "message": "ENH: Un-premultiply soft-mask /Matte colors when extracting images (#4506)\n\n* BUG: Un-premultiply soft-mask /Matte colors when extracting images\n\n* TST: Un-premultiply legacy reference PNG in test_image_new_property\n\n* MAINT: Simplify /Matte validation, speed up LUT mapping, and update test PNG\n\n* TST: Load updated reference PNG from PR comment attachment\n\n---------\n\nCo-authored-by: CHX606 <199728545+CHX606@users.noreply.github.com>\nCo-authored-by: Stefan <96178532+stefan6419846@users.noreply.github.com>",
+          "timestamp": "2026-12-04T10:07:57+01:00",
+          "tree_id": "1c5d7611b48ecad0b72acbbdcf6460501ee1ccbf",
+          "url": "https://github.com/py-pdf/pypdf/commit/8d0702565ba1a40fd010b4bf17c0ee5d190103af"
+        },
+        "date": 1796375556309,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 35.845068580634866,
+            "unit": "iter/sec",
+            "range": "stddev: 0.011912774751900904",
+            "extra": "mean: 27.89784033333515 msec\nrounds: 36"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 26.390779742434137,
+            "unit": "iter/sec",
+            "range": "stddev: 0.010046702021587325",
+            "extra": "mean: 37.892021750008574 msec\nrounds: 24"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.177810967046049,
+            "unit": "iter/sec",
+            "range": "stddev: 0.03040312836280981",
+            "extra": "mean: 849.032678399999 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 35.02382634509485,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01814297010706507",
+            "extra": "mean: 28.55199172548581 msec\nrounds: 51"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.2365468710449332,
+            "unit": "iter/sec",
+            "range": "stddev: 0.12770059332633288",
+            "extra": "mean: 4.22749197899999 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.1133235117996376,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0541431624496711",
+            "extra": "mean: 898.2115166000085 msec\nrounds: 5"
           }
         ]
       }
