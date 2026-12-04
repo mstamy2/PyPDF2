@@ -3543,6 +3543,78 @@ def test_get_object_from_stream__circular_reference(
         _ = list(reader.pages)
 
 
+def _build_nested_object_stream_pdf(chain_length: int) -> bytes:
+    """Build a minimal PDF with an acyclic chain of object-stream references."""
+    def xref_entry(kind: int, field2: int, field3: int) -> bytes:
+        return bytes([kind]) + field2.to_bytes(4, "big") + field3.to_bytes(2, "big")
+
+    xref_object = chain_length + 2
+    size = xref_object + 1
+    header = b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n"
+    xref_offset = len(header)
+
+    entries = [
+        xref_entry(0, 0, 65535),
+        *(xref_entry(2, object_id + 1, 0) for object_id in range(1, chain_length + 1)),
+        xref_entry(2, xref_object, 0),
+        xref_entry(1, xref_offset, 0),
+    ]
+    raw_entries = b"".join(entries)
+
+    dictionary = (
+        f"{xref_object} 0 obj\n".encode("ascii")
+        + b"<<\n/Type /XRef\n"
+        + f"/Size {size}\n".encode("ascii")
+        + b"/W [1 4 2]\n"
+        + f"/Index [0 {size}]\n".encode("ascii")
+        + b"/Root 1 0 R\n"
+        + f"/Length {len(raw_entries)}\n".encode("ascii")
+        + b">>\nstream\n"
+    )
+    return (
+        header
+        + dictionary
+        + raw_entries
+        + b"endstream\nendobj\nstartxref\n"
+        + str(xref_offset).encode("ascii")
+        + b"\n%%EOF\n"
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_get_object_from_stream__nested_object_stream_limit(strict: bool) -> None:
+    data = _build_nested_object_stream_pdf(chain_length=120)
+    reader = PdfReader(BytesIO(data), strict=strict)
+    with pytest.raises(
+        expected_exception=LimitReachedError,
+        match=r"^Maximum object-stream nesting depth reached: 101 > 100\.$",
+    ):
+        _ = list(reader.pages)
+    assert reader._object_stream_resolution_stack == []
+
+
+def test_get_object_from_stream__custom_object_stream_maximum_depth() -> None:
+    data = _build_nested_object_stream_pdf(chain_length=5)
+
+    with apply_configuration(object_stream_maximum_depth=4):
+        reader = PdfReader(BytesIO(data), strict=True)
+        with pytest.raises(
+            expected_exception=LimitReachedError,
+            match=r"^Maximum object-stream nesting depth reached: 5 > 4\.$",
+        ):
+            _ = list(reader.pages)
+        assert reader._object_stream_resolution_stack == []
+
+    with apply_configuration(object_stream_maximum_depth=10):
+        reader = PdfReader(BytesIO(data), strict=True)
+        with pytest.raises(
+            expected_exception=PdfReadError,
+            match=r"is missing or is not an object stream\.$",
+        ):
+            _ = list(reader.pages)
+        assert reader._object_stream_resolution_stack == []
+
+
 def test_get_object_from_stream__read_object_raises_and_warns(caplog):
     reader = PdfReader(RESOURCE_ROOT / "crazyones.pdf")
     reader.strict = False
