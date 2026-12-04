@@ -357,7 +357,7 @@ class Font:
         space_char: str
     ) -> float:
         space_width = character_widths.get(space_char, 0)
-        if space_width != 0:
+        if space_width > 0:
             return space_width
 
         if (flags & FontFlags.FIXED_PITCH) == FontFlags.FIXED_PITCH:
@@ -450,8 +450,9 @@ class Font:
         character_widths: dict[str, float] = {}
         interpretable = True
 
+        font_resource_default_width: float = 0.0
         # Deal with fonts by type; Type1, TrueType and certain Type3
-        if pdf_font_dict.get("/Subtype") in ("/Type1", "/MMType1", "/TrueType", "/Type3"):
+        if sub_type in ("Type1", "MMType1", "TrueType", "Type3"):
             # Type3 fonts that do not specify a "/ToUnicode" mapping cannot be
             # reliably converted into character codes unless all named chars
             # in /CharProcs map to a standard adobe glyph. See §9.10.2 of the
@@ -476,9 +477,8 @@ class Font:
                             character_widths[chr(code)] = CORE_FONT_METRICS[name].character_widths[character]
                 if "/FontDescriptor" in pdf_font_dict:
                     font_descriptor_obj = pdf_font_dict.get("/FontDescriptor", DictionaryObject()).get_object()
-                    if "/MissingWidth" in font_descriptor_obj:
-                        missing_width = cast(int, font_descriptor_obj["/MissingWidth"].get_object())
-                        character_widths["default"] = (
+                    if isinstance(missing_width := font_descriptor_obj.get("/MissingWidth"), (float, int)):
+                        font_resource_default_width = (
                             missing_width if width_scale is None else float(missing_width) * width_scale
                         )
                     font_descriptor = FontDescriptor(**cls._parse_font_descriptor(font_descriptor_obj))
@@ -512,8 +512,8 @@ class Font:
                 d_font = descendant_fonts[0].get_object()
                 if isinstance(d_font, DictionaryObject):
                     cls._collect_cid_character_widths(d_font=d_font, current_widths=character_widths)
-                    if "/DW" in d_font:
-                        character_widths["default"] = cast(int, d_font["/DW"].get_object())
+                    if isinstance(default_width := d_font.get("/DW"), (float, int)):
+                        font_resource_default_width = default_width
                     font_descriptor_obj = d_font.get("/FontDescriptor", DictionaryObject()).get_object()
                     font_descriptor = FontDescriptor(**cls._parse_font_descriptor(font_descriptor_obj))
                 else:
@@ -527,9 +527,12 @@ class Font:
             font_descriptor = FontDescriptor(name=name)
 
         space_char = cls._get_space_char(encoding, character_map)
-        if character_widths.get("default", 0) == 0:
-            cls._add_default_width(character_widths, font_descriptor.flags, space_char)
+        # Set a default width
+        cls._add_default_width(character_widths, font_descriptor.flags, space_char)
         space_width = cls._add_space_width(character_widths, font_descriptor.flags, space_char)
+        # If the font resource specified a default width, overwrite it in character_widths
+        if font_resource_default_width > 0:
+            character_widths["default"] = font_resource_default_width
 
         return cls(
             name=name,
