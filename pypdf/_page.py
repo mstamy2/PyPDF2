@@ -968,6 +968,8 @@ class PageObject(DictionaryObject):
         valid values. This property does not affect ``/Contents``.
         """
         rotate_obj = self.get(PageAttributes.ROTATE, 0)
+        if is_null_or_none(rotate_obj):
+            return 0
         return rotate_obj if isinstance(rotate_obj, int) else rotate_obj.get_object()
 
     @rotation.setter
@@ -1137,14 +1139,19 @@ class PageObject(DictionaryObject):
         ctm: CompressedTransformationMatrix,
     ) -> ContentStream:
         """Add transformation matrix at the beginning of the given contents stream."""
-        content_stream = ContentStream(contents, pdf)
-        content_stream.operations.insert(
-            0,
-            (
-                [FloatObject(x) for x in ctm],
-                b"cm",
-            ),
-        )
+        # A content stream is changed in place, without being serialized and parsed again.
+        content_stream = contents if isinstance(contents, ContentStream) else ContentStream(contents, pdf)
+        operands = [FloatObject(x) for x in ctm]
+        if content_stream._operations or not content_stream._data:
+            content_stream._operations.insert(0, (operands, b"cm"))
+            content_stream._data = b""
+        else:
+            # The content is not parsed: the bytes of the operation are put in front, like in isolate_graphics_state().
+            operation = BytesIO()
+            for operand in operands:
+                operand.write_to_stream(operation)
+                operation.write(b" ")
+            content_stream._data = operation.getvalue() + b"cm\n" + content_stream._data
         return content_stream
 
     def _get_contents_as_bytes(self) -> bytes | None:
@@ -2511,6 +2518,24 @@ class PageObject(DictionaryObject):
         return Action._delete(self, trigger)
 
 
+def _get_kid_position(
+    kids: ArrayObject, ind: IndirectObject, index: int, pages: Sequence[PageObject]
+) -> int:
+    """
+    Position in ``kids`` of the reference to the page at document ``index``.
+
+    A page can be referenced more than once, so ``kids.index()`` may find the
+    wrong reference.
+    """
+    if len(kids) == len(pages) and kids[index] == ind:
+        return index  # flat page tree, as PdfWriter keeps it
+    occurrences = kids.count(ind)
+    if occurrences > 1 and sum(ind == page.indirect_reference for page in pages) == occurrences:
+        earlier = sum(ind == page.indirect_reference for page in pages[:index])
+        return [i for i, kid in enumerate(kids) if kid == ind][earlier]
+    return kids.index(ind)
+
+
 class _VirtualList(Sequence[PageObject]):
     def __init__(
         self,
@@ -2568,6 +2593,7 @@ class _VirtualList(Sequence[PageObject]):
             raise IndexError("Index out of range")
         ind = self[index].indirect_reference
         assert ind is not None
+        page_ref = ind  # ind moves up the tree below; page_ref keeps the narrowed type
         parent: PdfObject | None = cast(DictionaryObject, ind.get_object()).get(
             "/Parent", None
         )
@@ -2575,8 +2601,9 @@ class _VirtualList(Sequence[PageObject]):
         while parent is not None:
             parent = cast(DictionaryObject, parent.get_object())
             try:
-                i = cast(ArrayObject, parent["/Kids"]).index(ind)
-                del cast(ArrayObject, parent["/Kids"])[i]
+                kids = cast(ArrayObject, parent["/Kids"])
+                i = _get_kid_position(kids, page_ref, index, self) if first else kids.index(ind)
+                del kids[i]
                 first = False
                 try:
                     assert ind is not None
