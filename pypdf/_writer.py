@@ -2507,18 +2507,25 @@ class PdfWriter(PdfDocCommon):
                     obj: Any,
                     font_info: dict[str, Any] | None = None,
                     key: str | None = None,
-                    ancestors: tuple[int, ...] = ()
+                    visited: set[tuple[int, str | None]] | None = None
                 ) -> dict[str, Any]:
                     if font_info is None:
                         font_info = {}
+                    if visited is None:
+                        # An object is visited once per resource name it is reached under,
+                        # since the name is what gets collected: keying on the object alone
+                        # would record only the first of the names a shared font is reachable
+                        # under, and keying on the path alone walks a form named twice once
+                        # per path to it.
+                        visited = set()
                     if isinstance(obj, IndirectObject):
                         obj = obj.get_object()
                     reference = getattr(obj, "indirect_reference", None)
                     if reference is not None:
-                        if reference.idnum in ancestors:
+                        if (reference.idnum, key) in visited:
                             # to prevent infinite looping
                             return font_info
-                        ancestors = (*ancestors, reference.idnum)
+                        visited.add((reference.idnum, key))
                     if isinstance(obj, dict):
                         if obj.get("/Type") == "/Font":
                             font_name = obj.get("/BaseFont", "")
@@ -2532,10 +2539,10 @@ class PdfWriter(PdfDocCommon):
                             if key not in font_info[normalized_font_name]["resource_ids"]:
                                 font_info[normalized_font_name]["resource_ids"].append(key)
                         for k in obj:
-                            font_info = get_font_info(obj[k], font_info, k, ancestors)
+                            font_info = get_font_info(obj[k], font_info, k, visited)
                     elif isinstance(obj, (list, ArrayObject)):
                         for child_obj in obj:
-                            font_info = get_font_info(child_obj, font_info, None, ancestors)
+                            font_info = get_font_info(child_obj, font_info, None, visited)
                     return font_info
 
                 # Add relevant resource names for removal

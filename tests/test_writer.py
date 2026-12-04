@@ -2574,6 +2574,48 @@ def test_remove_text__font_reachable_under_two_names():
     assert writer.pages[0].extract_text() == ""
 
 
+@pytest.mark.timeout(10)  # Previously: 21 seconds
+def test_remove_text__font_names_in_a_chain_of_twice_named_forms():
+    """A form named twice is one object, so it must not be walked once per path to it."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+    helvetica = writer._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    }))
+
+    below = None
+    for _ in range(22):
+        form = DecodedStreamObject()
+        form.set_data(b"BT /F1 12 Tf 10 10 Td (formText) Tj ET")
+        form[NameObject("/Type")] = NameObject("/XObject")
+        form[NameObject("/Subtype")] = NameObject("/Form")
+        form[NameObject("/BBox")] = ArrayObject(
+            [NumberObject(0), NumberObject(0), NumberObject(200), NumberObject(200)]
+        )
+        children = DictionaryObject()
+        if below is not None:
+            children[NameObject("/A")] = below
+            children[NameObject("/B")] = below
+        form[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): helvetica}),
+            NameObject("/XObject"): children,
+        })
+        below = writer._add_object(form)
+
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/XObject"): DictionaryObject({NameObject("/Fm0"): below}),
+    })
+    contents = DecodedStreamObject()
+    contents.set_data(b"q /Fm0 Do Q")
+    page[NameObject("/Contents")] = writer._add_object(contents)
+    assert "formText" in writer.pages[0].extract_text()
+
+    writer.remove_text(font_names=["Helvetica"])
+    assert "formText" not in writer.pages[0].extract_text()
+
+
 @pytest.mark.enable_socket
 def test_late_iss1654():
     url = "https://github.com/py-pdf/pypdf/files/10935632/bid1.pdf"
