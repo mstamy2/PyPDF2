@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796380133136,
+  "lastUpdate": 1796380243594,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -184609,6 +184609,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.032461707149367226",
             "extra": "mean: 543.2310146000077 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "149895554+Giriprasada@users.noreply.github.com",
+            "name": "GIRI PRASAD A",
+            "username": "Giriprasada"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4c0073e2bc4ef56aeb87a4c38c185d291a0822e7",
+          "message": "ROB: Bound XMP XML nesting depth to avoid RecursionError in minidom (#4581)\n\n* ROB: bound XMP XML nesting depth to avoid RecursionError\n\nFail early with LimitReachedError via Configuration.xmp_maximum_nesting_depth, and map leftover RecursionError from minidom walks to PdfReadError.\n\n* TST: Map XMP RecursionError without depending on the interpreter stack\n\nPyPy parses a depth-1000 XMP tree, so expecting PdfReadError from that tree did not raise.",
+          "timestamp": "2026-12-04T11:26:39+01:00",
+          "tree_id": "758600ca8d64e79c7209625e43e454694344d59e",
+          "url": "https://github.com/py-pdf/pypdf/commit/4c0073e2bc4ef56aeb87a4c38c185d291a0822e7"
+        },
+        "date": 1796380230238,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 42.59407701020434,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01249814424631988",
+            "extra": "mean: 23.477442644441577 msec\nrounds: 45"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 32.02113226389627,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007374504124439265",
+            "extra": "mean: 31.229376642858345 msec\nrounds: 28"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 1.290167987556216,
+            "unit": "iter/sec",
+            "range": "stddev: 0.024398065835211948",
+            "extra": "mean: 775.0928636000026 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 41.471600828016385,
+            "unit": "iter/sec",
+            "range": "stddev: 0.017487223516259327",
+            "extra": "mean: 24.11288640983552 msec\nrounds: 61"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.28803308123812216,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02384281662468707",
+            "extra": "mean: 3.471823429800003 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.5228122538465405,
+            "unit": "iter/sec",
+            "range": "stddev: 0.04670308854382278",
+            "extra": "mean: 656.679769599998 msec\nrounds: 5"
           }
         ]
       }
