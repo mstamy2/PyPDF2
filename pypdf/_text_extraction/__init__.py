@@ -8,7 +8,7 @@ import codecs
 import math
 import re
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from .._utils import RTL_CHARACTER_RANGES, is_char_neutral, is_char_rtl
 from ..generic import ContentStream, DictionaryObject, TextStringObject, encode_pdfdocencoding
@@ -381,3 +381,22 @@ def _get_content_stream_for_text(
     if not has_visitor and not _has_text_operator(content.get_data()):
         return None
     return content
+
+
+class _CachedFont(NamedTuple):
+    font_resource: DictionaryObject
+    """The font dictionary, kept so that its id stays unique while the font is cached."""
+    font: Font
+
+
+def _get_font(font_resource: DictionaryObject, space_width: float, cache: dict[tuple[int, float], _CachedFont]) -> Font:
+    """Build the font of a font dictionary once per cache, as form XObjects can be invoked many times."""
+    key = (id(font_resource), space_width)
+    if (cached := cache.get(key)) is not None:
+        return cached.font
+    font = Font.from_font_resource(font_resource)
+    # Override space width, if applicable
+    if font.character_widths.get(font.space_char, 0) == 0:
+        font.space_width = space_width
+    cache[key] = _CachedFont(font_resource, font)
+    return font

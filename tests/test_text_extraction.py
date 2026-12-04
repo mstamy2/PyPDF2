@@ -1372,6 +1372,40 @@ def test_extract_text__form_xobject__limit(caplog) -> None:
     ]
 
 
+def test_extract_text__form_xobject__fonts_built_once_per_extraction() -> None:
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    fonts = DictionaryObject({
+        NameObject(f"/F{index}"): writer._add_object(DictionaryObject({
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }))
+        for index in range(3)
+    })
+    form = StreamObject()
+    form.update({
+        NameObject("/Type"): NameObject("/XObject"),
+        NameObject("/Subtype"): NameObject("/Form"),
+        NameObject("/BBox"): RectangleObject([0, 0, 612, 792]),
+        NameObject("/Resources"): DictionaryObject({NameObject("/Font"): fonts}),
+    })
+    form.set_data(b"BT /F1 12 Tf (Hello) Tj ET")
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/XObject"): DictionaryObject({NameObject("/X0"): writer._add_object(form)}),
+    })
+    content = StreamObject()
+    content.set_data(b"/X0 Do\n" * 4)
+    page[NameObject("/Contents")] = writer._add_object(content)
+
+    with mock.patch.object(Font, "from_font_resource", wraps=Font.from_font_resource) as from_font_resource:
+        assert page.extract_text() == "Hello\nHello\nHello\nHello"
+        assert from_font_resource.call_count == 3
+        assert page.extract_text() == "Hello\nHello\nHello\nHello"
+        assert from_font_resource.call_count == 6
+    assert page._text_extraction_fonts is None
+
+
 def _page_with_helvetica(content_stream: bytes) -> BytesIO:
     """Build a single page using /F1 (Helvetica) and the given content stream."""
     writer = PdfWriter()
