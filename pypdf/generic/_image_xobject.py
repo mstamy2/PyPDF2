@@ -1,4 +1,5 @@
 """Functions to convert an image XObject to an image"""
+import functools
 from collections.abc import Sequence
 from io import BytesIO
 from typing import IO, Any, Literal, TypeAlias, cast
@@ -11,7 +12,9 @@ from ..generic import (
     ArrayObject,
     DecodedStreamObject,
     EncodedStreamObject,
+    FloatObject,
     NullObject,
+    NumberObject,
     TextStringObject,
     is_null_or_none,
 )
@@ -353,15 +356,16 @@ def __handle_flate__indexed(color_space: ArrayObject) -> tuple[Any, Any, Any, An
 def __handle_flate__valid_mode(
         *, img: Image.Image, nb: int, base: Any, lookup: Any, mode: ImageMode, conv: str, hival: int,
         is_hival_limited: bool, obj_as_text: str,
-) -> Image.Image:
-    if img.mode == "1" and nb == 0:
+) -> tuple[Image.Image, ImageMode]:
+    if nb == 0:
         # A two-color lookup needs at least one byte per color, but the
-        # base color space resolves to a 1-bit or palette image.
+        # base color space resolves to a 1-bit or palette image, or is unknown.
         logger_warning(
-            "Cannot apply lookup for base %(base)s to image with mode 1. "
+            "Cannot apply lookup for base %(base)s to image with mode %(mode)s. "
             "Please share PDF with pypdf dev team",
             source=__name__,
             base=base,
+            mode=img.mode,
         )
     elif img.mode == "1":
         # Two values ("high" and "low").
@@ -390,7 +394,7 @@ def __handle_flate__valid_mode(
             source.point(
                 [low_value] * 128 + [high_value] * 128
             )
-            for low_value, high_value in zip(colors_arr[0], colors_arr[1])
+            for low_value, high_value in zip(colors_arr[0], colors_arr[1], strict=True)
         ]
         img = bands[0] if nb == 1 else _merge_image(mode=mode, bands=bands)
     else:
@@ -426,7 +430,11 @@ def __handle_flate__valid_mode(
         if lookup is not None:
             img.putpalette(lookup, rawmode=mode)
 
-    return _convert_image(image=img, mode="L" if base == ColorSpaces.DEVICE_GRAY else "RGB")
+    # The palette handling above may have replaced a gray or CMYK palette with an
+    # RGB one. Return the mode the palette was written in, so the caller picks the
+    # same container as the code inlined in _handle_flate() before #4532. This is
+    # not always the mode of the returned image: a gray base is converted to "L".
+    return _convert_image(image=img, mode="L" if base == ColorSpaces.DEVICE_GRAY else "RGB"), mode
 
 
 def _handle_flate(
@@ -483,7 +491,7 @@ def _handle_flate(
             cmyk_lookup = bytearray()
             for index in range(0, len(lookup) - colorant_count + 1, colorant_count):
                 cmyk = bytearray(4)
-                for channel, tint in zip(channels, lookup[index : index + colorant_count]):
+                for channel, tint in zip(channels, lookup[index : index + colorant_count], strict=True):
                     cmyk[channel] = tint
                 cmyk_lookup += cmyk
             lookup = bytes(cmyk_lookup)
@@ -505,7 +513,7 @@ def _handle_flate(
             )
             lookup = None
         else:
-            img = __handle_flate__valid_mode(
+            img, mode = __handle_flate__valid_mode(
                 img=img, nb=nb, base=base, lookup=lookup, mode=mode, conv=conv, hival=hival,
                 is_hival_limited=is_hival_limited, obj_as_text=obj_as_text
             )
@@ -670,6 +678,83 @@ def _get_mode_and_invert_color(
     return mode, invert_color
 
 
+@functools.lru_cache(maxsize=16)
+def _build_matte_lut(matte_component: float) -> bytes:
+    """Build a 65536-byte lookup table indexed by ``(alpha << 8) | color``."""
+    m = matte_component * 255.0
+    rows = [bytes(range(256))]
+    for a in range(1, 256):
+        inv_alpha = 255.0 / a
+        rows.append(
+            bytes(
+                min(255, max(0, round(m + (c - m) * inv_alpha)))
+                for c in range(256)
+            )
+        )
+    return b"".join(rows)
+
+
+def _unpremultiply_matte(
+    img: Image.Image,
+    alpha: Image.Image,
+    s_mask: Any,
+) -> Image.Image:
+    """
+    Undo /Matte preblending on parent image samples using the soft-mask opacity.
+
+    ISO 32000-1:2008, 11.6.5.3 (Table 146): if the soft-mask dictionary has a
+    /Matte array [m_1 ... m_n], each parent color component c' was preblended
+    as c' = m + alpha * (c - m), so for alpha > 0 the straight component is
+    c = m + (c' - m) / alpha, clamped to [0, 1].
+    """
+    matte = s_mask.get_object().get(ImageAttributes.MATTE, NullObject()).get_object()
+    if is_null_or_none(matte):
+        return img
+
+    bands = img.split()
+    color_bands = bands[:-1] if img.mode in ("LA", "RGBA") else bands
+
+    if not isinstance(matte, ArrayObject) or len(matte) != len(color_bands):
+        logger_warning(
+            "Ignoring malformed /Matte array %(matte)s; expected %(count)d numeric values.",
+            source=__name__,
+            matte=matte,
+            count=len(color_bands),
+        )
+        return img
+
+    matte_values: list[float] = []
+    for entry in matte:
+        value = entry.get_object()
+        if not isinstance(value, (NumberObject, FloatObject)):
+            logger_warning(
+                "Ignoring malformed /Matte array %(matte)s; expected %(count)d numeric values.",
+                source=__name__,
+                matte=matte,
+                count=len(color_bands),
+            )
+            return img
+        matte_values.append(float(value))
+
+    _validate_image_size(mode="I", size=img.size)
+    unpremultiplied_bands: list[Image.Image] = []
+    for band, matte_component in zip(color_bands, matte_values, strict=True):
+        lut = _build_matte_lut(matte_component)
+        packed = Image.frombytes(
+            "I",
+            img.size,
+            _merge_image(mode="LA", bands=(band, alpha)).tobytes(),
+            "raw",
+            "I;16",
+        )
+        unpremultiplied_bands.append(packed.point(lut, "L"))
+
+    if len(unpremultiplied_bands) == 1:
+        return unpremultiplied_bands[0]
+    color_mode = "RGB" if len(unpremultiplied_bands) == 3 else img.mode
+    return _merge_image(mode=color_mode, bands=unpremultiplied_bands)
+
+
 def _apply_alpha(
     *,
     img: Image.Image,
@@ -706,6 +791,7 @@ def _apply_alpha(
         img = _convert_image(image=img, mode="RGB")
     elif img.mode == "1":
         img = _convert_image(image=img, mode="L")
+    img = _unpremultiply_matte(img=img, alpha=alpha, s_mask=s_mask)
     img.putalpha(alpha)
 
     if "JPEG" in image_format:
@@ -716,6 +802,46 @@ def _apply_alpha(
         extension = ".png"
 
     return img, extension, image_format
+
+
+def _jpeg_can_be_returned_unchanged(
+    x_object: dict[str, Any], color_space: Any
+) -> bool:
+    """
+    Check whether a /DCTDecode image holds a JPEG file that can be returned
+    unchanged instead of being decoded and re-encoded (#4434).
+
+    This requires that nothing has to be applied to the decoded data:
+
+    * No /SMask, /Mask or /Decode entry.
+    * A plain grayscale or RGB color space (/DeviceGray, /DeviceRGB, /CalGray,
+      /CalRGB or /ICCBased with /N 1 or 3). CMYK is excluded because of the
+      Adobe inversion handled in _apply_decode().
+    """
+    if (
+        ImageAttributes.S_MASK in x_object
+        or ImageAttributes.MASK in x_object
+        or ImageAttributes.DECODE in x_object
+    ):
+        return False
+    # Single-element color space arrays are unwrapped by the caller, so both
+    # the bare name and the array form have to be accepted here.
+    name = (
+        color_space[0].get_object()
+        if isinstance(color_space, list) and color_space
+        else color_space
+    )
+    if name in (
+        ColorSpaces.DEVICE_GRAY,
+        ColorSpaces.DEVICE_RGB,
+        "/CalGray",
+        "/CalRGB",
+    ):
+        return True
+    if name == "/ICCBased" and isinstance(color_space, list) and len(color_space) > 1:
+        icc_profile = color_space[1].get_object()
+        return icc_profile.get("/N") in (1, 3)
+    return False
 
 
 def _xobj_to_image(
@@ -803,6 +929,16 @@ def _xobj_to_image(
             image_format = cast(str, img.format)
         extension = ".tiff" if image_format == "TIFF" else ".png"
     elif last_filter == FilterTypes.DCT_DECODE:
+        if not pillow_parameters and _jpeg_can_be_returned_unchanged(
+            x_object, color_space
+        ):
+            # The decoded stream data already is the JPEG file, so return it
+            # unchanged. Pillow only reads the header and allocates no pixel
+            # buffer, but the size limit the user configured still has to be
+            # respected, hence _create_image_from_buffer().
+            return ".jpg", data, _create_image_from_buffer(
+                buf=BytesIO(data), formats=("JPEG",)
+            )
         img, image_format, extension = _create_image_from_buffer(buf=BytesIO(data), formats=("JPEG",)), "JPEG", ".jpg"
         # invert_color kept unchanged
     elif last_filter == FilterTypes.JPX_DECODE:
