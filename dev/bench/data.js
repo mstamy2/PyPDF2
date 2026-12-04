@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796380243594,
+  "lastUpdate": 1796381305437,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -134777,6 +134777,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.005277453697370484",
             "extra": "mean: 633.1741566000005 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "PJBrs@users.noreply.github.com",
+            "name": "PJBrs",
+            "username": "PJBrs"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c882f2c80047db14296d0d3497c8a7947ffde268",
+          "message": "MAINT: Clean up setting the threshold for a synthetic space (#4589)\n\n* MAINT: _page.py: Set space_width default to 250 instead of 200\n\n* MAINT: _page.py: Only override space_width when explicitly set by the user\n\n* MAINT: Font: Don't take into account embedded default width when deciding space width\n\n* MAINT: Don't read font[\"/Subtype\"] twice\n\n* MAINT: _text_extractor.py: Simplify _space_width, rename to _synthetic_space_threshold\n\n* MAINT: _text_extractor.py: Disambiguate _FontState\n\nThe _FontState helper class stored \"space_width\". In the Font class,\nspace_width is stored in unscaled glyph space units. Here, however,\nthe variable was scaled by font_size. Furthermore, it was actually\nderived from the threshold between kerning and a synthetic space.\n\nThis patch conceptually disambiguates the variable names so that we\nname them according to what we actually store.",
+          "timestamp": "2026-12-04T11:42:16+01:00",
+          "tree_id": "61ba4235943c26b37eacabad81ac61d1e5200c7c",
+          "url": "https://github.com/py-pdf/pypdf/commit/c882f2c80047db14296d0d3497c8a7947ffde268"
+        },
+        "date": 1796381288701,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 7.958839375005669,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0012610460614267678",
+            "extra": "mean: 125.64646085715076 msec\nrounds: 7"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 21.831512875136962,
+            "unit": "iter/sec",
+            "range": "stddev: 0.002376832588785723",
+            "extra": "mean: 45.805345956526 msec\nrounds: 23"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.34740379566280843,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02999048468260442",
+            "extra": "mean: 2.878494744399984 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 22.743312992859824,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0016543180740919454",
+            "extra": "mean: 43.96896794736748 msec\nrounds: 19"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.14242610970373923,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02898005917252631",
+            "extra": "mean: 7.021184543199991 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.5687412197848358,
+            "unit": "iter/sec",
+            "range": "stddev: 0.003952747157852903",
+            "extra": "mean: 637.4537669999881 msec\nrounds: 5"
           }
         ]
       }
