@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796381809446,
+  "lastUpdate": 1796381876482,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -184873,6 +184873,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.020810198725714726",
             "extra": "mean: 510.88446579999527 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "149895554+Giriprasada@users.noreply.github.com",
+            "name": "GIRI PRASAD A",
+            "username": "Giriprasada"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "456b58c962176dc5cacaf01e5ebcda6930765c80",
+          "message": "ROB: Raise PdfReadError for BI with preceding operands (#4588)\n\nMalformed content streams must not surface AssertionError from the inline-image parser.",
+          "timestamp": "2026-12-04T11:54:45+01:00",
+          "tree_id": "9d9b499def935102d2e3933228f5878a02d43184",
+          "url": "https://github.com/py-pdf/pypdf/commit/456b58c962176dc5cacaf01e5ebcda6930765c80"
+        },
+        "date": 1796381865822,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 73.16275894689228,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00858077632659397",
+            "extra": "mean: 13.668155963416915 msec\nrounds: 82"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 51.50681006191177,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007051534374479074",
+            "extra": "mean: 19.414908413042635 msec\nrounds: 46"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 2.0995518896588234,
+            "unit": "iter/sec",
+            "range": "stddev: 0.021786855211495745",
+            "extra": "mean: 476.2921102000007 msec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 59.43131683625441,
+            "unit": "iter/sec",
+            "range": "stddev: 0.014634756191993266",
+            "extra": "mean: 16.826145763439957 msec\nrounds: 93"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.36999981158499673,
+            "unit": "iter/sec",
+            "range": "stddev: 0.02122681275684182",
+            "extra": "mean: 2.7027040789999943 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.9884315114677555,
+            "unit": "iter/sec",
+            "range": "stddev: 0.05043943608317115",
+            "extra": "mean: 502.90894820000744 msec\nrounds: 5"
           }
         ]
       }
