@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796375573093,
+  "lastUpdate": 1796378064063,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -134579,6 +134579,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.001653990833091204",
             "extra": "mean: 361.695124000002 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "149895554+Giriprasada@users.noreply.github.com",
+            "name": "GIRI PRASAD A",
+            "username": "Giriprasada"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "172b74d2fbfb0cbaae27c2783947e36ff230b0b1",
+          "message": "PI: Cache object recovery offsets across get_object misses (#4535)\n\n* ROB: Cache object recovery offsets across get_object misses\n\nAvoid re-copying the whole PDF for every distinct missing/wrong xref\nid by building one (id, generation) offset map via _find_pdf_objects.\n\n* TST: Init object recovery cache before stream read\n\nPdfReader recovery can run during _initialize_stream; set\n_object_recovery_cache before that so malformed /Encrypt cases do not\nAttributeError.\n\n* MAINT: Address review feedback for object recovery cache",
+          "timestamp": "2026-12-04T10:52:09+01:00",
+          "tree_id": "7dc0f7d488605b3a2654fb136ceacf4bce930423",
+          "url": "https://github.com/py-pdf/pypdf/commit/172b74d2fbfb0cbaae27c2783947e36ff230b0b1"
+        },
+        "date": 1796378047453,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 8.343189708239008,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0068219412795765665",
+            "extra": "mean: 119.858235875002 msec\nrounds: 8"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 22.92575168434037,
+            "unit": "iter/sec",
+            "range": "stddev: 0.001968847092362595",
+            "extra": "mean: 43.61907141666629 msec\nrounds: 24"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.40817530091298715,
+            "unit": "iter/sec",
+            "range": "stddev: 0.01499910548072759",
+            "extra": "mean: 2.4499277584 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 22.17619353394697,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0019758352308980954",
+            "extra": "mean: 45.09340155555622 msec\nrounds: 18"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.1410406308973062,
+            "unit": "iter/sec",
+            "range": "stddev: 0.010846586243365682",
+            "extra": "mean: 7.090155465400002 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 1.7632458403259375,
+            "unit": "iter/sec",
+            "range": "stddev: 0.007626674653868871",
+            "extra": "mean: 567.1358906000023 msec\nrounds: 5"
           }
         ]
       }
