@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796381876482,
+  "lastUpdate": 1796492389263,
   "repoUrl": "https://github.com/py-pdf/pypdf",
   "entries": {
     "CPython Benchmark": [
@@ -134909,6 +134909,72 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.004397444563305659",
             "extra": "mean: 532.8442265999996 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "plenae@disroot.org",
+            "name": "Pieter Lenaerts",
+            "username": "plenaerts"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e4c943791bb1ae9142b6bc941c6c4deb111d44e",
+          "message": "TST: Add missing samples mark to tests (#4593)\n\nSome tests seem to miss the pytest mark samples.\n\nForwarded: no\nGbp-Pq: Name add_missing_samples_mark_to_tests.patch",
+          "timestamp": "2026-12-05T18:38:24+01:00",
+          "tree_id": "87b3f51c7ff27ee72f7bef03a8fba6cf6dac5078",
+          "url": "https://github.com/py-pdf/pypdf/commit/4e4c943791bb1ae9142b6bc941c6c4deb111d44e"
+        },
+        "date": 1796492379462,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/bench.py::test_page_operations",
+            "value": 16.38665400208574,
+            "unit": "iter/sec",
+            "range": "stddev: 0.003941216824832739",
+            "extra": "mean: 61.025270923076604 msec\nrounds: 13"
+          },
+          {
+            "name": "tests/bench.py::test_merge",
+            "value": 36.57452007124681,
+            "unit": "iter/sec",
+            "range": "stddev: 0.005987091391045818",
+            "extra": "mean: 27.34143874074109 msec\nrounds: 27"
+          },
+          {
+            "name": "tests/bench.py::test_text_extraction",
+            "value": 0.6966165968736728,
+            "unit": "iter/sec",
+            "range": "stddev: 0.029667066291839257",
+            "extra": "mean: 1.435509869400002 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_read_string_from_stream_performance",
+            "value": 44.687282262859824,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0008719567495984612",
+            "extra": "mean: 22.377731411764838 msec\nrounds: 34"
+          },
+          {
+            "name": "tests/bench.py::test_image_new_property_performance",
+            "value": 0.2630888443833581,
+            "unit": "iter/sec",
+            "range": "stddev: 0.13895631627558858",
+            "extra": "mean: 3.8009973488 sec\nrounds: 5"
+          },
+          {
+            "name": "tests/bench.py::test_large_compressed_image_performance",
+            "value": 2.809796991099704,
+            "unit": "iter/sec",
+            "range": "stddev: 0.043152055274851275",
+            "extra": "mean: 355.8975979999957 msec\nrounds: 5"
           }
         ]
       }
