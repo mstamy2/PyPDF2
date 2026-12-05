@@ -176,7 +176,9 @@ class TextExtraction:
             if operator == b"Tj" and self._pending_move is not None:
                 pending_move = self._pending_move
                 self._pending_move = None
-                self._post_process_text_operation(pending_move.str_widths, pending_move.font_state)
+                self._post_process_text_operation(
+                    pending_move.str_widths, pending_move.font_state, self.font_size
+                )
             str_widths = handler(operands)
 
             # Post-process operations that affect text positioning. A move only matters once
@@ -185,6 +187,8 @@ class TextExtraction:
             # must not break the line when the next text object continues on it.
             # The font values are taken at the first move, as when moves were compared right away,
             # so a smaller font set before a superscript does not make its rise a line break.
+            # A font change after the move is still checked against the font of the text, so a
+            # larger font on the previous line does not hide a real line break (#4568).
             if operator in {b"Td", b"Tm", b"T*"}:
                 if self._pending_move is None:
                     self._pending_move = _PendingMove(str_widths or 0.0, self._font_state())
@@ -215,7 +219,12 @@ class TextExtraction:
             self.font_resource, self.font_size, synthetic_space_threshold, self._actual_str_size["str_height"]
         )
 
-    def _post_process_text_operation(self, str_widths: float, font_state: _FontState | None = None) -> None:
+    def _post_process_text_operation(
+        self,
+        str_widths: float,
+        font_state: _FontState | None = None,
+        current_font_size: float | None = None,
+    ) -> None:
         """Handle common post-processing for text positioning operations."""
         text_was_empty = self.text == ""
         if font_state is None:
@@ -235,6 +244,7 @@ class TextExtraction:
                 self.compute_str_widths(font_state.synthetic_space_threshold * font_state.font_size),
                 font_state.str_height,
                 self._line_span,
+                current_font_size,
             )
             if text_was_empty or self.text == "":
                 self.memo_cm = self.cm_matrix.copy()
