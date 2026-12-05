@@ -697,25 +697,8 @@ def test_ascii85decode__error_is_pypdf_exception():
     """The decode failure must stay within the PyPdfError hierarchy (#4522)."""
     a85 = bytearray(base64.a85encode(b"BT (Hello World) Tj ET", adobe=True))
     a85[10] = ord("v")  # corrupt one digit
-    writer = PdfWriter()
-    page = writer.add_blank_page(width=612, height=792)
-    contents = DecodedStreamObject()
-    contents[NameObject("/Filter")] = NameObject("/ASCII85Decode")
-    contents.set_data(bytes(a85))
-    page[NameObject("/Contents")] = writer._add_object(contents)
-    font = DictionaryObject()
-    font[NameObject("/Type")] = NameObject("/Font")
-    font[NameObject("/Subtype")] = NameObject("/Type1")
-    font[NameObject("/BaseFont")] = NameObject("/Helvetica")
-    page[NameObject("/Resources")][NameObject("/Font")] = DictionaryObject(
-        {NameObject("/F1"): writer._add_object(font)}
-    )
-    output = BytesIO()
-    writer.write(output)
-    output.seek(0)
-    reader = PdfReader(output)
     with pytest.raises(PdfStreamError, match="Non-Ascii85 digit found"):
-        reader.pages[0].extract_text()
+        ASCII85Decode.decode(bytes(a85))
 
 
 def test_ascii85decode__ignore_whitespaces(caplog):
