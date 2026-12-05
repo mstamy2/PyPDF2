@@ -4109,6 +4109,7 @@ def test_compress_identical_objects__keeps_encryption():
     assert reader.pages[0].extract_text().startswith("The Crazy Ones")
 
 
+@pytest.mark.samples
 @pytest.mark.parametrize(
     "pdf_path",
     [
